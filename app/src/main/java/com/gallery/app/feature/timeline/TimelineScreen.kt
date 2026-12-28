@@ -12,6 +12,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -102,6 +104,7 @@ import com.gallery.app.core.designsystem.squircle
 import com.gallery.app.core.icons.GalleryIcons
 import com.gallery.app.core.motion.GallerySprings
 import com.gallery.app.core.motion.LocalReducedMotion
+import com.gallery.app.core.motion.RustTuning
 import com.gallery.app.core.motion.galleryPressScale
 import com.gallery.app.core.ui.FastScrollbar
 import com.gallery.app.core.ui.RustButtonKind
@@ -552,7 +555,13 @@ private fun TimelineMediaSurface(
                                 },
                                 onClick = { handleTileClick(entry.item, entry.flatIndex) },
                                 onLongClick = { startDragSelection(entry.item, entry.flatIndex) },
-                                modifier = Modifier.aspectRatio(1f),
+                                modifier = Modifier
+                                    .aspectRatio(1f)
+                                    .animateItem(
+                                        fadeInSpec = null,
+                                        placementSpec = GallerySprings.resolve(reducedMotion, RustTuning.SMOOTH.spec()),
+                                        fadeOutSpec = GallerySprings.resolve(reducedMotion, RustTuning.SNAP.spec()),
+                                    ),
                             )
                         }
                         is TimelineEntry.MosaicRow -> Unit
@@ -704,6 +713,16 @@ private fun MediaGridTile(
 ) {
     val reducedMotion = LocalReducedMotion.current
     val context = LocalContext.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale = animateFloatAsState(
+        targetValue = if (isPressed && !reducedMotion) 0.95f else 1f,
+        animationSpec = GallerySprings.resolve(
+            reducedMotion,
+            if (isPressed) RustTuning.PRESS_IN.spec() else RustTuning.PRESS_OUT.spec(),
+        ),
+        label = "tile_press_scale",
+    )
 
     // Avoid allocating two Animatables per tile during normal high-speed scrolling
     val imageScale = if (showCheckBadge) {
@@ -742,6 +761,8 @@ private fun MediaGridTile(
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .onGloballyPositioned { coords -> onCoordsChanged(coords) }
             .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
                 onClick = onClick,
                 onLongClick = onLongClick,
             ),
@@ -750,8 +771,9 @@ private fun MediaGridTile(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    scaleX = imageScale
-                    scaleY = imageScale
+                    val combined = imageScale * pressScale.value
+                    scaleX = combined
+                    scaleY = combined
                 }
                 .clip(RoundedCornerShape(cornerDp)),
         ) {

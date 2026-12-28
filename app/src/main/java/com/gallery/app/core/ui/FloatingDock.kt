@@ -74,6 +74,7 @@ fun FloatingDock(
     visible: Boolean,
     onSelect: (GalleryDestination) -> Unit,
     onSearchClick: (() -> Unit)? = null,
+    pagerPositionProvider: (() -> Float)? = null,
     modifier: Modifier = Modifier,
 ) {
     val isDark = LocalIsDarkTheme.current
@@ -218,7 +219,18 @@ fun FloatingDock(
 
                     Box(
                         modifier = Modifier
-                            .offset(x = slotW * animatedFraction.coerceIn(0f, destinations.lastIndex.toFloat()))
+                            .offset {
+                                val slotPx = (constraints.maxWidth - 0) / destinations.size.toFloat()
+                                val livePos = if (!isDragging && pagerPositionProvider != null) {
+                                    pagerPositionProvider().coerceIn(0f, destinations.lastIndex.toFloat())
+                                } else {
+                                    animatedFraction.coerceIn(0f, destinations.lastIndex.toFloat())
+                                }
+                                androidx.compose.ui.unit.IntOffset(
+                                    x = (slotPx * livePos).toInt(),
+                                    y = 0,
+                                )
+                            }
                             .width(slotW)
                             .fillMaxHeight()
                             .graphicsLayer {
