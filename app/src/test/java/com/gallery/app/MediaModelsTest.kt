@@ -1,5 +1,7 @@
 package com.gallery.app
 
+import com.gallery.app.core.designsystem.RustGlassSettings
+import com.gallery.app.core.designsystem.RustGlassWallpaper
 import com.gallery.app.domain.model.MediaItem
 import com.gallery.app.domain.model.TimelineColumns
 import org.junit.Assert.assertEquals
@@ -47,5 +49,22 @@ class MediaModelsTest {
         assertEquals(4, TimelineColumns.nextDensity(6, 1.25f))
         assertEquals(3, TimelineColumns.nextDensity(4, 1.25f))
         assertEquals(3, TimelineColumns.nextDensity(3, 1.35f))
+    }
+
+    @Test
+    fun wallpaperOrderDefaultAndRibbonsMigration() {
+        assertEquals(
+            listOf("Petals", "Dunes", "Aurora", "Default"),
+            RustGlassWallpaper.entries.map { it.label },
+        )
+        assertEquals(RustGlassWallpaper.DEFAULT, RustGlassSettings().wallpaper)
+        assertEquals(RustGlassWallpaper.DEFAULT, RustGlassWallpaper.fromStoredValue("RIBBONS"))
+        assertEquals(RustGlassWallpaper.DEFAULT, RustGlassWallpaper.fromStoredValue("ribbons"))
+        assertEquals(RustGlassWallpaper.DEFAULT, RustGlassWallpaper.fromStoredValue(null))
+        assertEquals(RustGlassWallpaper.DEFAULT, RustGlassWallpaper.fromStoredValue("UNKNOWN"))
+        assertEquals(RustGlassWallpaper.PETALS, RustGlassWallpaper.fromStoredValue("PETALS"))
+        assertEquals(RustGlassWallpaper.DUNES, RustGlassWallpaper.fromStoredValue("DUNES"))
+        assertEquals(RustGlassWallpaper.AURORA, RustGlassWallpaper.fromStoredValue("AURORA"))
+        assertEquals(RustGlassWallpaper.DEFAULT, RustGlassWallpaper.fromStoredValue("DEFAULT"))
     }
 }

@@ -544,11 +544,16 @@ fun RustContentCard(
 ) {
     val isDark = LocalIsDarkTheme.current
     val settings = LocalRustGlassSettings.current
-    val bg = if (isDark) Color(0xFF1C1C1E).copy(alpha = 0.86f) else Color.White.copy(alpha = 0.90f)
+    val isOledDefault = settings.wallpaper == com.gallery.app.core.designsystem.RustGlassWallpaper.DEFAULT
+    val bg = when {
+        isDark && isOledDefault -> Color(0xFF18181B)
+        isDark -> Color(0xFF1C1C1E).copy(alpha = 0.86f)
+        else -> Color.White.copy(alpha = 0.90f)
+    }
     val border = if (settings.increaseContrast) {
-        BorderStroke(1.dp, if (isDark) Color.White.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.20f))
+        BorderStroke(1.dp, if (isDark) Color.White.copy(alpha = 0.32f) else Color.Black.copy(alpha = 0.20f))
     } else {
-        BorderStroke(0.5.dp, if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f))
+        BorderStroke(0.5.dp, if (isDark) Color.White.copy(alpha = if (isOledDefault) 0.16f else 0.10f) else Color.Black.copy(alpha = 0.06f))
     }
     Box(
         modifier = modifier

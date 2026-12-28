@@ -205,19 +205,19 @@ object LiquidGlass {
         val slope = if (isDark) material.rangeSlope.second else material.rangeSlope.first
         val remapped = rustGlassTone(midLuma, lo, hi, slope).coerceIn(0f, 1f)
         val baseGray = if (isDark) {
-            val d = (remapped * 0.65f).coerceIn(0.08f, 0.26f)
-            Color(d, d, (d + 0.014f).coerceAtMost(1f))
+            val d = (remapped * 0.65f).coerceIn(0.13f, 0.28f)
+            Color(d, d, (d + 0.016f).coerceAtMost(1f))
         } else {
             val l = remapped.coerceIn(0.94f, 1.0f)
             Color(l, l, l)
         }
         val alpha = when {
             settings.reduceTransparency && material.glassTintResponse > 0f -> 0.96f
-            material === GlassMaterial.LENS -> if (isDark) 0.16f else 0.22f
-            material === GlassMaterial.BLOB -> if (isDark) 0.18f else 0.28f
-            material === GlassMaterial.CLEAR -> if (isDark) 0.28f else 0.22f
-            material === GlassMaterial.THICK -> lerpF(if (isDark) 0.72f else 0.78f, 0.92f, tAmt)
-            else -> lerpF(if (isDark) 0.60f else 0.70f, 0.88f, tAmt)
+            material === GlassMaterial.LENS -> if (isDark) 0.22f else 0.22f
+            material === GlassMaterial.BLOB -> if (isDark) 0.24f else 0.28f
+            material === GlassMaterial.CLEAR -> if (isDark) 0.34f else 0.22f
+            material === GlassMaterial.THICK -> lerpF(if (isDark) 0.84f else 0.78f, 0.94f, tAmt)
+            else -> lerpF(if (isDark) 0.76f else 0.70f, 0.90f, tAmt)
         }
         return baseGray.copy(alpha = alpha)
     }
@@ -423,8 +423,7 @@ fun Modifier.liquidGlassBackdropBlur(radiusDp: Dp): Modifier = composed {
 }
 
 /**
- * Rich wallpaper backdrops inspired by rust-glass showcase (Petals, Dunes, Aurora, Ribbons)
- * so glass elements always have colorful detail to sit over.
+ * Wallpaper backdrops behind glass layers: Petals, Dunes, Aurora, and pure OLED black Default.
  */
 @Composable
 fun RustGlassBackdrop(
@@ -561,34 +560,12 @@ fun RustGlassBackdrop(
                         ),
                 )
             }
-            RustGlassWallpaper.RIBBONS -> {
+            RustGlassWallpaper.DEFAULT -> {
+                // Pure OLED black: zero gradient, zero glow
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(if (isDark) Color(0xFF111113) else Color(0xFFEAECEF)),
-                )
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.linearGradient(
-                                colors = if (isDark) {
-                                    listOf(
-                                        Color(0xFF2B2D33),
-                                        Color(0xFF0C0C0E),
-                                        Color(0xFF3A3C42),
-                                        Color(0xFF121214),
-                                    )
-                                } else {
-                                    listOf(
-                                        Color(0xFFFFFFFF),
-                                        Color(0xFFD5DADF),
-                                        Color(0xFFF8F9FA),
-                                        Color(0xFFC8CFD6),
-                                    )
-                                },
-                            ),
-                        ),
+                        .background(Color.Black),
                 )
             }
         }

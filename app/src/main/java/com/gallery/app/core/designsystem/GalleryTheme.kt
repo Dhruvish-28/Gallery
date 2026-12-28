@@ -1,6 +1,7 @@
 package com.gallery.app.core.designsystem
 
 import android.app.Activity
+import android.content.Context
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -11,6 +12,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -25,7 +27,18 @@ enum class RustGlassWallpaper(val label: String) {
     PETALS("Petals"),
     DUNES("Dunes"),
     AURORA("Aurora"),
-    RIBBONS("Ribbons"),
+    DEFAULT("Default");
+
+    companion object {
+        /**
+         * Resolves a persisted wallpaper name and migrates legacy "RIBBONS" to OLED Black (DEFAULT).
+         */
+        fun fromStoredValue(raw: String?): RustGlassWallpaper {
+            if (raw.isNullOrBlank()) return DEFAULT
+            if (raw.equals("RIBBONS", ignoreCase = true)) return DEFAULT
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: DEFAULT
+        }
+    }
 }
 
 /**
@@ -39,7 +52,7 @@ data class RustGlassSettings(
     val reduceTransparency: Boolean = false,
     val reduceMotion: Boolean = false,
     val increaseContrast: Boolean = false,
-    val wallpaper: RustGlassWallpaper = RustGlassWallpaper.AURORA,
+    val wallpaper: RustGlassWallpaper = RustGlassWallpaper.DEFAULT,
 ) {
     /**
      * Exact formula from rust-glass `tint_amount(setting)` (src/theme.rs).
@@ -52,6 +65,59 @@ data class RustGlassSettings(
      */
     val tabBlobVeil: Float
         get() = if (reduceTransparency) 1f else glassTint.coerceIn(0f, 1f) * 0.75f
+}
+
+/**
+ * SharedPreferences persistence for appearance settings, including migrating legacy
+ * "RIBBONS" wallpaper selections to OLED Black (`RustGlassWallpaper.DEFAULT`).
+ */
+object RustGlassSettingsStore {
+    private const val PREFS_NAME = "gallery_appearance_prefs"
+    private const val KEY_THEME_MODE = "theme_mode"
+    private const val KEY_ACCENT_ARGB = "accent_argb"
+    private const val KEY_GLASS_TINT = "glass_tint"
+    private const val KEY_REDUCE_TRANSPARENCY = "reduce_transparency"
+    private const val KEY_REDUCE_MOTION = "reduce_motion"
+    private const val KEY_INCREASE_CONTRAST = "increase_contrast"
+    private const val KEY_WALLPAPER = "wallpaper"
+
+    fun load(context: Context): RustGlassSettings {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val rawWallpaper = prefs.getString(KEY_WALLPAPER, null)
+        val wallpaper = RustGlassWallpaper.fromStoredValue(rawWallpaper)
+        if (rawWallpaper != null && rawWallpaper.equals("RIBBONS", ignoreCase = true)) {
+            prefs.edit().putString(KEY_WALLPAPER, RustGlassWallpaper.DEFAULT.name).apply()
+        }
+        val themeName = prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name)
+        val themeMode = ThemeMode.entries.firstOrNull { it.name == themeName } ?: ThemeMode.SYSTEM
+        val accentArgb = if (prefs.contains(KEY_ACCENT_ARGB)) {
+            prefs.getInt(KEY_ACCENT_ARGB, GalleryPalette.Blue.toArgb())
+        } else {
+            GalleryPalette.Blue.toArgb()
+        }
+        return RustGlassSettings(
+            themeMode = themeMode,
+            accent = Color(accentArgb),
+            glassTint = prefs.getFloat(KEY_GLASS_TINT, 0.35f).coerceIn(0f, 1f),
+            reduceTransparency = prefs.getBoolean(KEY_REDUCE_TRANSPARENCY, false),
+            reduceMotion = prefs.getBoolean(KEY_REDUCE_MOTION, false),
+            increaseContrast = prefs.getBoolean(KEY_INCREASE_CONTRAST, false),
+            wallpaper = wallpaper,
+        )
+    }
+
+    fun save(context: Context, settings: RustGlassSettings) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString(KEY_THEME_MODE, settings.themeMode.name)
+            .putInt(KEY_ACCENT_ARGB, settings.accent.toArgb())
+            .putFloat(KEY_GLASS_TINT, settings.glassTint)
+            .putBoolean(KEY_REDUCE_TRANSPARENCY, settings.reduceTransparency)
+            .putBoolean(KEY_REDUCE_MOTION, settings.reduceMotion)
+            .putBoolean(KEY_INCREASE_CONTRAST, settings.increaseContrast)
+            .putString(KEY_WALLPAPER, settings.wallpaper.name)
+            .apply()
+    }
 }
 
 val LocalRustGlassSettings = staticCompositionLocalOf { RustGlassSettings() }
@@ -135,13 +201,16 @@ fun GalleryTheme(
     content: @Composable () -> Unit,
 ) {
     val effectiveMode = settings.themeMode
-    val darkTheme = when (effectiveMode) {
+    val isOledDefault = settings.wallpaper == RustGlassWallpaper.DEFAULT
+    val darkTheme = isOledDefault || when (effectiveMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
     val baseScheme = if (darkTheme) GalleryDarkColorScheme else GalleryLightColorScheme
     val colorScheme = baseScheme.copy(
+        background = if (isOledDefault) Color.Black else baseScheme.background,
+        surfaceContainerLowest = if (isOledDefault) Color.Black else baseScheme.surfaceContainerLowest,
         primary = settings.accent,
         primaryContainer = settings.accent.copy(alpha = if (darkTheme) 0.24f else 0.14f),
         onPrimaryContainer = if (darkTheme) Color.White else settings.accent,

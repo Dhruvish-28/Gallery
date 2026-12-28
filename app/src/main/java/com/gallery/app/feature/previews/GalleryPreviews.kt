@@ -240,3 +240,55 @@ private fun PreviewStudioLight() {
         }
     }
 }
+
+@Preview(name = "Collections_OLED_Black_Default", widthDp = 412, heightDp = 892)
+@Composable
+private fun PreviewCollectionsOledDefault() {
+    GalleryTheme(settings = RustGlassSettings(themeMode = ThemeMode.LIGHT, wallpaper = RustGlassWallpaper.DEFAULT)) {
+        Box(Modifier.fillMaxSize()) {
+            RustGlassBackdrop()
+            Column(Modifier.fillMaxSize()) {
+                TimelineTopHeader(
+                    title = "Collections",
+                    itemCount = 0,
+                    layoutMode = TimelineLayoutMode.GRID,
+                    sortSpec = SortSpec(),
+                    themeMode = ThemeMode.LIGHT,
+                    selectionMode = false,
+                    selectedCount = 0,
+                    showTimelineControls = false,
+                    onToggleLayout = {},
+                    onSelectSortField = {},
+                    onToggleSortDirection = {},
+                    onCycleTheme = {},
+                    onSearchClick = {},
+                    onClearSelection = {},
+                    onSelectAll = {},
+                    onShareSelected = {},
+                )
+                CollectionsScreen(
+                    snapshot = CollectionsSnapshot(
+                        smart = listOf(
+                            CollectionSummary(CollectionId.Favorites, "Favorites", 128, null),
+                            CollectionSummary(CollectionId.Videos, "Videos", 42, null),
+                            CollectionSummary(CollectionId.Screenshots, "Screenshots", 86, null),
+                            CollectionSummary(CollectionId.Trash, "Trash", 7, null, subtitle = "30 days"),
+                        ),
+                    ),
+                    onOpenCollection = {},
+                    onCreateAlbum = {},
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            FloatingDock(
+                selected = GalleryDestination.COLLECTIONS,
+                visible = true,
+                onSelect = {},
+                onSearchClick = {},
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 24.dp),
+            )
+        }
+    }
+}

@@ -87,6 +87,7 @@ import com.gallery.app.core.designsystem.GalleryTheme
 import com.gallery.app.core.designsystem.LocalIsDarkTheme
 import com.gallery.app.core.designsystem.RustGlassBackdrop
 import com.gallery.app.core.designsystem.RustGlassSettings
+import com.gallery.app.core.designsystem.RustGlassSettingsStore
 import com.gallery.app.core.designsystem.liquidGlass
 import com.gallery.app.core.designsystem.rememberIsDarkTheme
 import com.gallery.app.core.icons.GalleryIcons
@@ -127,7 +128,11 @@ class MainActivity : ComponentActivity() {
         val viewModelFactory = TimelineViewModel.Factory(app.mediaRepository)
 
         setContent {
-            var glassSettings by remember { mutableStateOf(RustGlassSettings()) }
+            var glassSettings by remember { mutableStateOf(RustGlassSettingsStore.load(this)) }
+            val updateSettings: (RustGlassSettings) -> Unit = { updated ->
+                glassSettings = updated
+                RustGlassSettingsStore.save(this, updated)
+            }
 
             GalleryTheme(settings = glassSettings) {
                 val timelineViewModel: TimelineViewModel = viewModel(factory = viewModelFactory)
@@ -135,14 +140,14 @@ class MainActivity : ComponentActivity() {
                     app = app,
                     timelineViewModel = timelineViewModel,
                     glassSettings = glassSettings,
-                    onGlassSettingsChange = { glassSettings = it },
+                    onGlassSettingsChange = updateSettings,
                     onCycleTheme = {
                         val next = when (glassSettings.themeMode) {
                             ThemeMode.SYSTEM -> ThemeMode.LIGHT
                             ThemeMode.LIGHT -> ThemeMode.DARK
                             ThemeMode.DARK -> ThemeMode.SYSTEM
                         }
-                        glassSettings = glassSettings.copy(themeMode = next)
+                        updateSettings(glassSettings.copy(themeMode = next))
                     },
                 )
             }
@@ -355,7 +360,7 @@ private fun GalleryRoot(
             .fillMaxSize()
             .nestedScroll(dockScrollConnection),
     ) {
-        // Rich procedural wallpaper behind all glass layers (Petals / Dunes / Aurora / Ribbons)
+        // Wallpaper behind all glass layers (Petals / Dunes / Aurora / Default OLED black)
         RustGlassBackdrop()
 
         Column(modifier = Modifier.fillMaxSize()) {
