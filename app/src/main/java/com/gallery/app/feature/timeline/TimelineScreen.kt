@@ -198,7 +198,7 @@ fun TimelineScreen(
 }
 
 @Composable
-private fun TimelineMediaSurface(
+fun TimelineMediaSurface(
     uiState: TimelineUiState,
     onSetColumns: (Int) -> Unit,
     onItemClick: (MediaItem, Int) -> Unit,
@@ -209,6 +209,7 @@ private fun TimelineMediaSurface(
     gridState: LazyGridState,
     listState: LazyListState,
     topContentPadding: Dp = 0.dp,
+    bottomContentPadding: Dp = 104.dp,
     modifier: Modifier = Modifier,
 ) {
     val reducedMotion = LocalReducedMotion.current
@@ -482,7 +483,7 @@ private fun TimelineMediaSurface(
                 }
             },
     ) {
-        val bottomDockClearance = 104.dp
+        val bottomDockClearance = bottomContentPadding
         val contentModifier = Modifier
             .fillMaxSize()
             .graphicsLayer {

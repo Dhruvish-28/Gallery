@@ -87,6 +87,10 @@ fun TimelineTopHeader(
     onSelectAll: () -> Unit,
     onShareSelected: () -> Unit,
     onAddSelectedToAlbum: (() -> Unit)? = null,
+    onMoveSelected: (() -> Unit)? = null,
+    onCopySelected: (() -> Unit)? = null,
+    onFavoriteSelected: (() -> Unit)? = null,
+    onDetailsSelected: (() -> Unit)? = null,
     onDeleteSelected: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -96,6 +100,7 @@ fun TimelineTopHeader(
     val settings = LocalRustGlassSettings.current
     val glassSurface = RustGlassSurface.glass(if (isDark) 1f else 0f)
     var sortMenuExpanded by remember { mutableStateOf(false) }
+    var selectionMenuExpanded by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -150,12 +155,12 @@ fun TimelineTopHeader(
                             tint = glassSurface.textColor,
                             onClick = onSelectAll,
                         )
-                        if (onAddSelectedToAlbum != null) {
+                        if (onFavoriteSelected != null) {
                             HeaderIconButton(
-                                icon = GalleryIcons.Add,
-                                contentDescription = "Add to album",
+                                icon = GalleryIcons.FavoriteBorder,
+                                contentDescription = "Favorite selected",
                                 tint = glassSurface.textColor,
-                                onClick = onAddSelectedToAlbum,
+                                onClick = onFavoriteSelected,
                             )
                         }
                         HeaderIconButton(
@@ -171,6 +176,66 @@ fun TimelineTopHeader(
                                 tint = MaterialTheme.colorScheme.error,
                                 onClick = onDeleteSelected,
                             )
+                        }
+                        if (onMoveSelected != null || onCopySelected != null || onDetailsSelected != null || onAddSelectedToAlbum != null) {
+                            Box {
+                                HeaderIconButton(
+                                    icon = GalleryIcons.MoreVert,
+                                    contentDescription = "More actions",
+                                    tint = glassSurface.textColor,
+                                    onClick = { selectionMenuExpanded = true },
+                                )
+                                DropdownMenu(
+                                    expanded = selectionMenuExpanded,
+                                    onDismissRequest = { selectionMenuExpanded = false },
+                                    shape = squircle(22.dp),
+                                    containerColor = if (isDark) Color(0xEC1E1E22) else Color(0xF0FFFFFF),
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .width(196.dp)
+                                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                                    ) {
+                                        if (onMoveSelected != null) {
+                                            RustMenuRow(
+                                                label = "Move to album…",
+                                                surface = glassSurface,
+                                                accent = settings.accent,
+                                                onClick = {
+                                                    selectionMenuExpanded = false
+                                                    onMoveSelected()
+                                                },
+                                            )
+                                        }
+                                        if (onCopySelected != null || onAddSelectedToAlbum != null) {
+                                            RustMenuRow(
+                                                label = "Copy to album…",
+                                                surface = glassSurface,
+                                                accent = settings.accent,
+                                                onClick = {
+                                                    selectionMenuExpanded = false
+                                                    (onCopySelected ?: onAddSelectedToAlbum)?.invoke()
+                                                },
+                                            )
+                                        }
+                                        if (onDetailsSelected != null) {
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                color = glassSurface.separatorColor,
+                                            )
+                                            RustMenuRow(
+                                                label = "Details",
+                                                surface = glassSurface,
+                                                accent = settings.accent,
+                                                onClick = {
+                                                    selectionMenuExpanded = false
+                                                    onDetailsSelected()
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
