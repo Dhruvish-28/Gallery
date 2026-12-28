@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.gallery.app.core.designsystem.CapsuleSquircle
@@ -76,6 +77,7 @@ fun CollectionsScreen(
     onOpenCollection: (CollectionSummary) -> Unit,
     onCreateAlbum: (String) -> Unit,
     listState: LazyListState = rememberLazyListState(),
+    topContentPadding: Dp = 0.dp,
     modifier: Modifier = Modifier,
 ) {
     val surface = LocalSurface.current
@@ -85,7 +87,7 @@ fun CollectionsScreen(
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topContentPadding + 8.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         // Grouped Library section matching rust-glass Settings rows
@@ -396,13 +398,14 @@ fun TrashScreen(
     onRestore: (MediaItem) -> Unit,
     onDeletePermanently: (MediaItem) -> Unit,
     onEmptyTrash: () -> Unit,
+    topContentPadding: Dp = 0.dp,
     modifier: Modifier = Modifier,
 ) {
     val isDark = LocalIsDarkTheme.current
     val surface = RustGlassSurface.content(dark = isDark)
     var confirmEmpty by remember { mutableStateOf(false) }
 
-    Column(modifier = modifier.fillMaxSize()) {
+    Column(modifier = modifier.fillMaxSize().padding(top = topContentPadding)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()

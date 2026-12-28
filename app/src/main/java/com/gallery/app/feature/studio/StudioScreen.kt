@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.gallery.app.core.designsystem.GalleryPalette
@@ -89,6 +90,7 @@ enum class StudioTool {
 fun StudioScreen(
     availablePhotos: List<MediaItem>,
     onExported: (Uri, String) -> Unit,
+    topContentPadding: Dp = 0.dp,
     modifier: Modifier = Modifier,
 ) {
     var activeTool by remember { mutableStateOf(StudioTool.NONE) }
@@ -98,7 +100,7 @@ fun StudioScreen(
         StudioTool.NONE -> {
             LazyColumn(
                 modifier = modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 110.dp),
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = topContentPadding + 8.dp, bottom = 110.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "collage_card") {
@@ -137,7 +139,7 @@ fun StudioScreen(
                 onExported(uri, "Collage saved to Pictures/Gallery")
                 activeTool = StudioTool.NONE
             },
-            modifier = modifier,
+            modifier = modifier.padding(top = topContentPadding),
         )
         StudioTool.GIF -> GifBuilder(
             availablePhotos = availablePhotos,
@@ -146,7 +148,7 @@ fun StudioScreen(
                 onExported(uri, "GIF saved to Pictures/Gallery")
                 activeTool = StudioTool.NONE
             },
-            modifier = modifier,
+            modifier = modifier.padding(top = topContentPadding),
         )
         StudioTool.SLIDESHOW -> SlideshowBuilder(
             availablePhotos = availablePhotos,
@@ -155,7 +157,7 @@ fun StudioScreen(
                 onExported(uri, note ?: "Slideshow saved to Movies/Gallery")
                 activeTool = StudioTool.NONE
             },
-            modifier = modifier,
+            modifier = modifier.padding(top = topContentPadding),
         )
     }
 }

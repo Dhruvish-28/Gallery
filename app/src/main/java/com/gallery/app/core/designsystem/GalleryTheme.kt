@@ -125,6 +125,17 @@ val LocalSurface = staticCompositionLocalOf { RustGlassSurface.content(dark = fa
 val LocalIsDarkTheme = staticCompositionLocalOf { false }
 
 /**
+ * Top edge color for the active wallpaper, used by progressive header tints so status bar icons
+ * and titles blend seamlessly (pure #000000 on OLED Default).
+ */
+fun wallpaperTopColor(wallpaper: RustGlassWallpaper, isDark: Boolean): Color = when (wallpaper) {
+    RustGlassWallpaper.DEFAULT -> Color.Black
+    RustGlassWallpaper.AURORA -> if (isDark) Color(0xFF0A0D16) else Color(0xFFEDF2FA)
+    RustGlassWallpaper.PETALS -> if (isDark) Color(0xFF17121E) else Color(0xFFFCF7F4)
+    RustGlassWallpaper.DUNES -> if (isDark) Color(0xFF0E2133) else Color(0xFF9AC9F2)
+}
+
+/**
  * Exact sizes and weights from rust-glass `Typography::DEFAULT` & `Theme` (src/theme.rs).
  */
 private val GalleryTypography = Typography(

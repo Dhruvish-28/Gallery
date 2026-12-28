@@ -78,6 +78,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -125,6 +126,7 @@ fun TimelineScreen(
     videoAutoplayEnabled: Boolean = true,
     gridState: LazyGridState = rememberLazyGridState(),
     listState: LazyListState = rememberLazyListState(),
+    topContentPadding: Dp = 0.dp,
     modifier: Modifier = Modifier,
 ) {
     when (uiState.accessState) {
@@ -144,7 +146,10 @@ fun TimelineScreen(
         -> {
             Column(modifier = modifier.fillMaxSize()) {
                 if (uiState.accessState == MediaAccessState.GRANTED_PARTIAL) {
-                    PartialAccessBanner(onManageAccess = onRequestPermissions)
+                    PartialAccessBanner(
+                        onManageAccess = onRequestPermissions,
+                        modifier = Modifier.padding(top = topContentPadding),
+                    )
                 }
 
                 when {
@@ -178,6 +183,7 @@ fun TimelineScreen(
                             videoAutoplayEnabled = videoAutoplayEnabled,
                             gridState = gridState,
                             listState = listState,
+                            topContentPadding = if (uiState.accessState == MediaAccessState.GRANTED_PARTIAL) 0.dp else topContentPadding,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -198,6 +204,7 @@ private fun TimelineMediaSurface(
     videoAutoplayEnabled: Boolean,
     gridState: LazyGridState,
     listState: LazyListState,
+    topContentPadding: Dp = 0.dp,
     modifier: Modifier = Modifier,
 ) {
     val reducedMotion = LocalReducedMotion.current
@@ -501,7 +508,7 @@ private fun TimelineMediaSurface(
                 columns = GridCells.Fixed(uiState.columnCount),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
-                contentPadding = PaddingValues(bottom = bottomDockClearance),
+                contentPadding = PaddingValues(top = topContentPadding, bottom = bottomDockClearance),
                 modifier = contentModifier,
             ) {
                 items(
@@ -555,7 +562,7 @@ private fun TimelineMediaSurface(
             LazyColumn(
                 state = listState,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
-                contentPadding = PaddingValues(bottom = bottomDockClearance),
+                contentPadding = PaddingValues(top = topContentPadding, bottom = bottomDockClearance),
                 modifier = contentModifier,
             ) {
                 items(
@@ -883,12 +890,13 @@ private fun MediaGridTile(
 @Composable
 private fun PartialAccessBanner(
     onManageAccess: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val isDark = LocalIsDarkTheme.current
     val glassSurface = RustGlassSurface.glass(if (isDark) 1f else 0f)
     androidx.compose.runtime.CompositionLocalProvider(LocalSurface provides glassSurface) {
         Row(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 6.dp)
                 .rustGlass(CapsuleSquircle, GlassMaterial.REGULAR, isDark = isDark)

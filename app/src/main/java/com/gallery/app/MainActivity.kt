@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,6 +36,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -68,6 +71,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -99,8 +103,10 @@ import com.gallery.app.core.icons.GalleryIcons
 import com.gallery.app.core.motion.GallerySprings
 import com.gallery.app.core.motion.LocalReducedMotion
 import com.gallery.app.core.motion.RustTuning
+import com.gallery.app.core.ui.BlurSourceContainer
 import com.gallery.app.core.ui.FloatingDock
 import com.gallery.app.core.ui.GlassSettingsSheet
+import com.gallery.app.core.ui.ProgressiveHeaderBackdrop
 import com.gallery.app.core.ui.RustGlassToast
 import com.gallery.app.core.ui.TimelineTopHeader
 import com.gallery.app.data.db.RecentSearchEntity
@@ -390,53 +396,26 @@ private fun GalleryRoot(
         editingItem == null &&
         !searchOpen
 
+    val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val headerContentHeight = statusBarHeight + 64.dp
+    // Extend progressive blur + tint slightly past header so the fade hits 0% with zero visible edge
+    val progressiveBlurHeight = headerContentHeight + 28.dp
+    val headerBlurLayer = rememberGraphicsLayer()
+    val useGpuHeaderBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !glassSettings.reduceTransparency
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .nestedScroll(dockScrollConnection),
     ) {
-        // Wallpaper behind all glass layers (Petals / Dunes / Aurora / Default OLED black)
-        RustGlassBackdrop()
-
-        Column(modifier = Modifier.fillMaxSize()) {
-            TimelineTopHeader(
-                title = when {
-                    activeCollection != null -> activeCollection!!.title
-                    activeDestination == GalleryDestination.TIMELINE -> "Gallery"
-                    activeDestination == GalleryDestination.COLLECTIONS -> "Collections"
-                    else -> "Studio"
-                },
-                itemCount = when {
-                    activeCollection != null -> activeCollection!!.count
-                    activeDestination == GalleryDestination.TIMELINE -> uiState.sortedItems.size
-                    else -> 0
-                },
-                layoutMode = uiState.layoutMode,
-                sortSpec = uiState.sortSpec,
-                themeMode = themeMode,
-                selectionMode = uiState.isSelectionMode && activeDestination == GalleryDestination.TIMELINE,
-                selectedCount = uiState.selectedCount,
-                showTimelineControls = activeDestination == GalleryDestination.TIMELINE && activeCollection == null,
-                onToggleLayout = timelineViewModel::toggleLayoutMode,
-                onSelectSortField = timelineViewModel::selectSortField,
-                onToggleSortDirection = timelineViewModel::toggleSortDirection,
-                onCycleTheme = onCycleTheme,
-                onSearchClick = { searchOpen = true },
-                onClearSelection = timelineViewModel::clearSelection,
-                onSelectAll = timelineViewModel::selectAll,
-                onShareSelected = {
-                    val items = timelineViewModel.getSelectedItems()
-                    if (items.isNotEmpty()) shareMediaItems(context, items)
-                },
-                onAddSelectedToAlbum = {
-                    showAddToAlbumDialog = true
-                },
-                onDeleteSelected = {
-                    requestTrash(timelineViewModel.getSelectedItems())
-                },
-                onOpenSettings = { showSettingsSheet = true },
-                modifier = Modifier.graphicsLayer(),
-            )
+        // Record backdrop + scrolling content into a GPU GraphicsLayer so only the header strip blurs
+        BlurSourceContainer(
+            graphicsLayer = headerBlurLayer,
+            enabled = useGpuHeaderBlur,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            // Wallpaper behind all glass layers (Petals / Dunes / Aurora / Default OLED black)
+            RustGlassBackdrop()
 
             val showStudio = activeDestination == GalleryDestination.STUDIO
             AnimatedContent(
@@ -449,7 +428,7 @@ private fun GalleryRoot(
                         fadeIn(GallerySprings.standard()) togetherWith fadeOut(GallerySprings.standard())
                     }
                 },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxSize(),
                 label = "destination_content",
             ) { isStudio ->
                 if (isStudio) {
@@ -460,6 +439,7 @@ private fun GalleryRoot(
                         onExported = { _, msg ->
                             scope.launch { snackbarHostState.showSnackbar(msg) }
                         },
+                        topContentPadding = headerContentHeight,
                     )
                 } else {
                     val pagerEnabled = !uiState.isSelectionMode &&
@@ -492,6 +472,7 @@ private fun GalleryRoot(
                                         }
                                     },
                                     listState = collectionsListState,
+                                    topContentPadding = headerContentHeight,
                                 )
                             } else if (currentCol.id == CollectionId.Trash) {
                                 TrashScreen(
@@ -500,6 +481,7 @@ private fun GalleryRoot(
                                     onRestore = ::requestRestore,
                                     onDeletePermanently = { requestPermanentDelete(listOf(it)) },
                                     onEmptyTrash = { requestPermanentDelete(collectionsSnapshot.trashedItems) },
+                                    topContentPadding = headerContentHeight,
                                 )
                             } else {
                                 val filtered = remember(currentCol, uiState.sortedItems, collectionsSnapshot.albumMediaMap) {
@@ -522,6 +504,7 @@ private fun GalleryRoot(
                                         viewerState = ActiveViewerState(items = filtered, initialIndex = idx)
                                     },
                                     onBoundsUpdated = { id, rect -> thumbnailBounds[id] = rect },
+                                    topContentPadding = headerContentHeight,
                                 )
                             }
                         } else {
@@ -550,12 +533,63 @@ private fun GalleryRoot(
                                     !uiState.isSelectionMode,
                                 gridState = timelineGridState,
                                 listState = timelineListState,
+                                topContentPadding = headerContentHeight,
                             )
                         }
                     }
                 }
             }
         }
+
+        // Progressive GPU blur + wallpaper top-color gradient tint covering only the header strip
+        ProgressiveHeaderBackdrop(
+            headerHeight = progressiveBlurHeight,
+            contentLayer = headerBlurLayer,
+            blurEnabled = useGpuHeaderBlur,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+
+        // Sharp title, item count, and toolbar pill floating cleanly above the progressive blur
+        TimelineTopHeader(
+            title = when {
+                activeCollection != null -> activeCollection!!.title
+                activeDestination == GalleryDestination.TIMELINE -> "Gallery"
+                activeDestination == GalleryDestination.COLLECTIONS -> "Collections"
+                else -> "Studio"
+            },
+            itemCount = when {
+                activeCollection != null -> activeCollection!!.count
+                activeDestination == GalleryDestination.TIMELINE -> uiState.sortedItems.size
+                else -> 0
+            },
+            layoutMode = uiState.layoutMode,
+            sortSpec = uiState.sortSpec,
+            themeMode = themeMode,
+            selectionMode = uiState.isSelectionMode && activeDestination == GalleryDestination.TIMELINE,
+            selectedCount = uiState.selectedCount,
+            showTimelineControls = activeDestination == GalleryDestination.TIMELINE && activeCollection == null,
+            onToggleLayout = timelineViewModel::toggleLayoutMode,
+            onSelectSortField = timelineViewModel::selectSortField,
+            onToggleSortDirection = timelineViewModel::toggleSortDirection,
+            onCycleTheme = onCycleTheme,
+            onSearchClick = { searchOpen = true },
+            onClearSelection = timelineViewModel::clearSelection,
+            onSelectAll = timelineViewModel::selectAll,
+            onShareSelected = {
+                val items = timelineViewModel.getSelectedItems()
+                if (items.isNotEmpty()) shareMediaItems(context, items)
+            },
+            onAddSelectedToAlbum = {
+                showAddToAlbumDialog = true
+            },
+            onDeleteSelected = {
+                requestTrash(timelineViewModel.getSelectedItems())
+            },
+            onOpenSettings = { showSettingsSheet = true },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .graphicsLayer(),
+        )
 
         // Soft ambient edge fade behind floating liquid-glass dock
         if (effectiveDockVisible) {
@@ -724,6 +758,7 @@ private fun CollectionDetailGrid(
     onBack: () -> Unit,
     onItemClick: (Int) -> Unit,
     onBoundsUpdated: (Long, Rect) -> Unit,
+    topContentPadding: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val isDark = rememberIsDarkTheme()
     val context = LocalContext.current
@@ -735,7 +770,7 @@ private fun CollectionDetailGrid(
         ((screenWidthPx - gapPx * 2f) / 3f).toInt().coerceIn(96, 512)
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(modifier = Modifier.fillMaxSize().padding(top = topContentPadding)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
