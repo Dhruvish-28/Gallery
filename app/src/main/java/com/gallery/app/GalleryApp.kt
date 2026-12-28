@@ -17,6 +17,7 @@ import coil3.request.crossfade
 import coil3.video.VideoFrameDecoder
 import com.gallery.app.core.designsystem.RustGlassSettings
 import com.gallery.app.core.designsystem.RustGlassSettingsStore
+import com.gallery.app.core.update.UpdateNotifier
 import com.gallery.app.data.db.GalleryDatabase
 import com.gallery.app.data.mediastore.MediaStoreDataSource
 import com.gallery.app.data.repository.CollectionRepository
@@ -83,6 +84,8 @@ class GalleryApp : Application(), SingletonImageLoader.Factory {
         appScope.launch {
             collectionRepository.purgeExpiredTrashEntries()
         }
+        // Schedule daily background GitHub Releases check (no-op until UPDATE_REPO is set)
+        UpdateNotifier.scheduleDailyBackgroundCheck(this)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

@@ -8,6 +8,12 @@
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <!-- API 31+ optional one-tap trash without per-delete popup (user-granted in Settings) -->
     <uses-permission android:name="android.permission.MANAGE_MEDIA" />
+    <!-- In-app GitHub Releases update check, notification, download & PackageInstaller -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <!-- API 29-32 legacy external storage read -->
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
@@ -34,5 +40,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".core.update.UpdateCheckJobService"
+            android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <receiver
+            android:name=".core.update.UpdateInstallReceiver"
+            android:exported="false" />
     </application>
 </manifest>

@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import android.os.Build
+import com.gallery.app.BuildConfig
 import com.gallery.app.core.designsystem.GalleryPalette
 import com.gallery.app.core.designsystem.LocalIsDarkTheme
 import com.gallery.app.core.designsystem.LocalSurface
@@ -49,6 +50,7 @@ import com.gallery.app.domain.model.ThemeMode
 fun GlassSettingsSheet(
     settings: RustGlassSettings,
     onSettingsChange: (RustGlassSettings) -> Unit,
+    onCheckForUpdates: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val isDark = LocalIsDarkTheme.current
@@ -216,6 +218,32 @@ fun GlassSettingsSheet(
                                     text = if (manageGranted) "Granted" else "Enable",
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                     color = if (manageGranted) GalleryPalette.Green else settings.accent,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // App updates (GitHub Releases zero-token updater)
+                if (onCheckForUpdates != null) {
+                    RustContentCard {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onDismiss()
+                                    onCheckForUpdates()
+                                },
+                        ) {
+                            RustSettingsRow(
+                                title = "Check for updates",
+                                icon = GalleryIcons.Download,
+                                iconTint = GalleryPalette.Blue,
+                            ) {
+                                Text(
+                                    text = "v${BuildConfig.VERSION_NAME}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = contentSurface.secondaryColor,
                                 )
                             }
                         }

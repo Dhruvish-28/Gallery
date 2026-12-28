@@ -112,9 +112,15 @@ import com.gallery.app.core.motion.RustTuning
 import com.gallery.app.core.ui.BlurSourceContainer
 import com.gallery.app.core.ui.FloatingDock
 import com.gallery.app.core.ui.GlassSettingsSheet
+import com.gallery.app.core.ui.InstallPermissionDialog
 import com.gallery.app.core.ui.ProgressiveHeaderBackdrop
 import com.gallery.app.core.ui.RustGlassToast
 import com.gallery.app.core.ui.TimelineTopHeader
+import com.gallery.app.core.ui.UpdateAvailableDialog
+import com.gallery.app.core.update.AppUpdater
+import com.gallery.app.core.update.UpdateCheckResult
+import com.gallery.app.core.update.UpdatePrefs
+import com.gallery.app.core.update.UpdateReleaseInfo
 import com.gallery.app.data.db.RecentSearchEntity
 import com.gallery.app.data.mediastore.MediaPermissions
 import com.gallery.app.data.mediastore.MediaStoreOps
@@ -268,6 +274,52 @@ private fun GalleryRoot(
     var pendingManageMediaItems by remember { mutableStateOf<List<MediaItem>?>(null) }
     var undoTrashItems by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     var undoTrashToken by remember { mutableIntStateOf(0) }
+    var availableUpdate by remember { mutableStateOf<UpdateReleaseInfo?>(null) }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var updateDownloadProgress by remember { mutableStateOf(0f) }
+    var updateErrorMsg by remember { mutableStateOf<String?>(null) }
+    var showInstallPermissionDialog by remember { mutableStateOf(false) }
+
+    fun triggerUpdateCheck(manual: Boolean) {
+        val repo = BuildConfig.UPDATE_REPO
+        if (repo.isBlank()) {
+            if (manual) {
+                scope.launch {
+                    snackbarHostState.showSnackbar("Set your GitHub repo URL to enable auto-updates.")
+                }
+            }
+            return
+        }
+        scope.launch {
+            when (val res = AppUpdater.checkLatestRelease(repo, BuildConfig.VERSION_CODE)) {
+                is UpdateCheckResult.Available -> {
+                    UpdatePrefs.markCheckedNow(context)
+                    updateErrorMsg = null
+                    availableUpdate = res.release
+                }
+                UpdateCheckResult.UpToDate -> {
+                    UpdatePrefs.markCheckedNow(context)
+                    if (manual) snackbarHostState.showSnackbar("You're up to date (v${BuildConfig.VERSION_NAME})")
+                }
+                UpdateCheckResult.RateLimited -> {
+                    if (manual) snackbarHostState.showSnackbar("GitHub rate limit reached. Try again later.")
+                }
+                UpdateCheckResult.NotConfigured -> {
+                    if (manual) snackbarHostState.showSnackbar("Update repository not configured.")
+                }
+                is UpdateCheckResult.Error -> {
+                    if (manual) snackbarHostState.showSnackbar(res.message)
+                }
+            }
+        }
+    }
+
+    // Throttled startup update check (at most once every 4 hours, no-op until UPDATE_REPO is set)
+    LaunchedEffect(Unit) {
+        if (BuildConfig.UPDATE_REPO.isNotBlank() && UpdatePrefs.shouldCheckOnStartup(context)) {
+            triggerUpdateCheck(manual = false)
+        }
+    }
 
     // Live filtered items for the currently open album (recomputes automatically after any change)
     val activeAlbumItems = remember(activeCollection, uiState.sortedItems, collectionsSnapshot.albumMediaMap) {
@@ -971,6 +1023,7 @@ private fun GalleryRoot(
             GlassSettingsSheet(
                 settings = glassSettings,
                 onSettingsChange = onGlassSettingsChange,
+                onCheckForUpdates = { triggerUpdateCheck(manual = true) },
                 onDismiss = { showSettingsSheet = false },
             )
         }
@@ -1038,6 +1091,57 @@ private fun GalleryRoot(
     val isDarkDialog = rememberIsDarkTheme()
     val dialogContainer = if (isDarkDialog) com.gallery.app.core.designsystem.GalleryPalette.DarkOpaqueSheet else Color.White
     val dialogShape = com.gallery.app.core.designsystem.squircle(30.dp)
+
+    // In-app update dialog with live progress bar + SHA-256 verification + PackageInstaller
+    availableUpdate?.let { release ->
+        UpdateAvailableDialog(
+            release = release,
+            isDownloading = isDownloadingUpdate,
+            downloadProgress = updateDownloadProgress,
+            errorMessage = updateErrorMsg,
+            onUpdateClick = {
+                if (!AppUpdater.canRequestPackageInstalls(context)) {
+                    showInstallPermissionDialog = true
+                    return@UpdateAvailableDialog
+                }
+                isDownloadingUpdate = true
+                updateDownloadProgress = 0f
+                updateErrorMsg = null
+                scope.launch {
+                    val download = AppUpdater.downloadAndVerifyApk(
+                        context = context,
+                        release = release,
+                        onProgress = { p -> updateDownloadProgress = p },
+                    )
+                    isDownloadingUpdate = false
+                    download.onSuccess { apkFile ->
+                        val install = AppUpdater.installWithPackageInstaller(context, apkFile)
+                        install.onSuccess {
+                            availableUpdate = null
+                        }.onFailure { err ->
+                            updateErrorMsg = err.localizedMessage ?: "Install failed."
+                        }
+                    }.onFailure { err ->
+                        updateErrorMsg = err.localizedMessage ?: "Download failed."
+                    }
+                }
+            },
+            onDismiss = { availableUpdate = null },
+        )
+    }
+
+    if (showInstallPermissionDialog) {
+        InstallPermissionDialog(
+            onOpenSettings = {
+                showInstallPermissionDialog = false
+                try {
+                    context.startActivity(AppUpdater.createUnknownAppsSettingsIntent(context))
+                } catch (_: Throwable) {
+                }
+            },
+            onDismiss = { showInstallPermissionDialog = false },
+        )
+    }
 
     // One-time explanation dialog for Android 12+ Media Management (no Device Admin)
     pendingManageMediaItems?.let { itemsToTrash ->
