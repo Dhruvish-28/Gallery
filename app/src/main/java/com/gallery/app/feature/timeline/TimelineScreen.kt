@@ -403,6 +403,19 @@ fun TimelineMediaSurface(
         )
     }
 
+    // Gate animateItem placement tracking strictly to item count shrinks (deletes),
+    // eliminating LazyLayoutItemAnimation bookkeeping on every recycled tile during fast flings!
+    var lastEntryCount by remember { mutableStateOf(uiState.entries.size) }
+    var animatePlacement by remember { mutableStateOf(false) }
+    LaunchedEffect(uiState.entries.size) {
+        if (uiState.entries.size < lastEntryCount && !isCurrentlyScrolling) {
+            animatePlacement = true
+            delay(520L)
+            animatePlacement = false
+        }
+        lastEntryCount = uiState.entries.size
+    }
+
     val scrollFractionState = remember(uiState.layoutMode, uiState.entries.size) {
         derivedStateOf {
             val total = uiState.entries.size
@@ -574,13 +587,17 @@ fun TimelineMediaSurface(
                                 },
                                 onClick = { handleTileClick(entry.item, entry.flatIndex) },
                                 onLongClick = { startDragSelection(entry.item, entry.flatIndex) },
-                                modifier = Modifier
-                                    .aspectRatio(1f)
-                                    .animateItem(
-                                        fadeInSpec = null,
-                                        placementSpec = GallerySprings.resolve(reducedMotion, RustTuning.SMOOTH.spec()),
-                                        fadeOutSpec = GallerySprings.resolve(reducedMotion, RustTuning.SNAP.spec()),
-                                    ),
+                                modifier = if (animatePlacement) {
+                                    Modifier
+                                        .aspectRatio(1f)
+                                        .animateItem(
+                                            fadeInSpec = null,
+                                            placementSpec = GallerySprings.resolve(reducedMotion, RustTuning.SMOOTH.spec()),
+                                            fadeOutSpec = GallerySprings.resolve(reducedMotion, RustTuning.SNAP.spec()),
+                                        )
+                                } else {
+                                    Modifier.aspectRatio(1f)
+                                },
                             )
                         }
                         is TimelineEntry.MosaicRow -> Unit
@@ -741,18 +758,8 @@ private fun MediaGridTile(
 ) {
     val reducedMotion = LocalReducedMotion.current
     val context = LocalContext.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale = animateFloatAsState(
-        targetValue = if (isPressed && !reducedMotion) 0.95f else 1f,
-        animationSpec = GallerySprings.resolve(
-            reducedMotion,
-            if (isPressed) RustTuning.PRESS_IN.spec() else RustTuning.PRESS_OUT.spec(),
-        ),
-        label = "tile_press_scale",
-    )
 
-    // Avoid allocating two Animatables per tile during normal high-speed scrolling
+    // Zero coroutine collectors / Animatables on idle tiles during high-speed scrolling!
     val imageScale = if (showCheckBadge) {
         animateFloatAsState(
             targetValue = if (selected) 0.87f else 1f,
@@ -802,8 +809,6 @@ private fun MediaGridTile(
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .onGloballyPositioned { coords -> onCoordsChanged(coords) }
             .combinedClickable(
-                interactionSource = interactionSource,
-                indication = null,
                 onClick = onClick,
                 onLongClick = onLongClick,
             ),
@@ -812,9 +817,8 @@ private fun MediaGridTile(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val combined = imageScale * pressScale.value
-                    scaleX = combined
-                    scaleY = combined
+                    scaleX = imageScale
+                    scaleY = imageScale
                 }
                 .clip(RoundedCornerShape(cornerDp)),
         ) {
