@@ -64,6 +64,11 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.request.crossfade
+import coil3.size.Precision
+import coil3.size.Size as CoilSize
 import com.gallery.app.core.designsystem.GalleryPalette
 import com.gallery.app.core.designsystem.LocalSurface
 import com.gallery.app.core.designsystem.RustGlassSurface
@@ -119,8 +124,30 @@ fun EditorScreen(
 
     BackHandler(enabled = !isSaving) { onClose() }
 
-    val colorMatrix = remember(state, showOriginal) {
+    // Only rebuild ColorMatrix when color/filter values change — never on crop or rotation drags!
+    val colorMatrix = remember(
+        showOriginal,
+        state.brightness,
+        state.contrast,
+        state.saturation,
+        state.warmth,
+        state.vignette,
+        state.filter,
+        state.filterIntensity,
+    ) {
         if (showOriginal) ColorMatrix() else ColorMatrix(EditorEngine.buildColorMatrixValues(state))
+    }
+
+    // Downscaled GPU-friendly preview request decoded off the main thread (never 12–50MP original!)
+    val previewRequest = remember(item.id, item.contentUri) {
+        ImageRequest.Builder(context)
+            .data(item.contentUri)
+            .size(CoilSize(1280, 1280))
+            .precision(Precision.INEXACT)
+            .allowHardware(true)
+            .crossfade(false)
+            .memoryCacheKey("editor_preview_${item.id}")
+            .build()
     }
 
     Column(
@@ -209,7 +236,7 @@ fun EditorScreen(
             contentAlignment = Alignment.Center,
         ) {
             AsyncImage(
-                model = item.contentUri,
+                model = previewRequest,
                 contentDescription = item.displayName,
                 contentScale = ContentScale.Fit,
                 colorFilter = ColorFilter.colorMatrix(colorMatrix),
