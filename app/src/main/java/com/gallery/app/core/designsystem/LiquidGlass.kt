@@ -199,22 +199,24 @@ object LiquidGlass {
             return tintOverride.copy(alpha = baseAlpha)
         }
         val tAmt = if (material.glassTintResponse <= 0f) 0f else settings.tintAmount * material.glassTintResponse
-        val midLuma = if (isDark) 0.22f else 0.72f
+        val midLuma = if (isDark) 0.20f else 0.94f
         val (lo, hi) = if (isDark) material.darkRange else material.lightRange
         val slope = if (isDark) material.rangeSlope.second else material.rangeSlope.first
         val remapped = rustGlassTone(midLuma, lo, hi, slope).coerceIn(0f, 1f)
         val baseGray = if (isDark) {
-            Color(remapped, remapped, (remapped + 0.015f).coerceAtMost(1f))
+            val d = (remapped * 0.65f).coerceIn(0.08f, 0.26f)
+            Color(d, d, (d + 0.014f).coerceAtMost(1f))
         } else {
-            Color(remapped, remapped, remapped)
+            val l = remapped.coerceIn(0.94f, 1.0f)
+            Color(l, l, l)
         }
         val alpha = when {
-            settings.reduceTransparency && material.glassTintResponse > 0f -> 0.94f
-            material === GlassMaterial.LENS -> if (isDark) 0.14f else 0.20f
-            material === GlassMaterial.BLOB -> if (isDark) 0.16f else 0.24f
-            material === GlassMaterial.CLEAR -> if (isDark) 0.30f else 0.26f
-            material === GlassMaterial.THICK -> lerpF(if (isDark) 0.66f else 0.76f, 0.90f, tAmt)
-            else -> lerpF(if (isDark) 0.56f else 0.66f, 0.86f, tAmt)
+            settings.reduceTransparency && material.glassTintResponse > 0f -> 0.96f
+            material === GlassMaterial.LENS -> if (isDark) 0.16f else 0.22f
+            material === GlassMaterial.BLOB -> if (isDark) 0.18f else 0.28f
+            material === GlassMaterial.CLEAR -> if (isDark) 0.28f else 0.22f
+            material === GlassMaterial.THICK -> lerpF(if (isDark) 0.72f else 0.78f, 0.92f, tAmt)
+            else -> lerpF(if (isDark) 0.60f else 0.70f, 0.88f, tAmt)
         }
         return baseGray.copy(alpha = alpha)
     }
@@ -224,14 +226,14 @@ object LiquidGlass {
      * even additive highlight along top/bottom, dark edge stronger on left/right.
      */
     fun specularRimBrush(material: GlassMaterial, isDark: Boolean, increaseContrast: Boolean): Brush {
-        val boost = if (increaseContrast) 1.45f else 1f
-        val topAlpha = (material.rim * (if (isDark) 0.72f else 0.82f) * boost).coerceAtMost(0.96f)
-        val bottomAlpha = (material.rim * (if (isDark) 0.48f else 0.62f) * boost).coerceAtMost(0.90f)
-        val midAlpha = (material.darkEdge * (if (isDark) 0.22f else 0.16f) * boost).coerceAtMost(0.45f)
+        val boost = if (increaseContrast) 1.4f else 1f
+        val topAlpha = (material.rim * (if (isDark) 0.78f else 0.98f) * boost).coerceAtMost(1.0f)
+        val bottomAlpha = (material.rim * (if (isDark) 0.54f else 0.92f) * boost).coerceAtMost(0.96f)
+        val midAlpha = (material.darkEdge * (if (isDark) 0.20f else 0.08f) * boost).coerceAtMost(0.36f)
         val midColor = if (material.edgeSides > 0.5f) {
             if (isDark) Color.White.copy(alpha = midAlpha) else Color.Black.copy(alpha = midAlpha)
         } else {
-            Color.White.copy(alpha = topAlpha * 0.4f)
+            Color.White.copy(alpha = topAlpha * 0.45f)
         }
         return Brush.verticalGradient(
             colorStops = arrayOf(
@@ -247,9 +249,9 @@ object LiquidGlass {
      * Outer dark hairline from `glass.wgsl` (`0.50` light / `0.19` dark * `dark_edge`).
      */
     fun outerDarkLineBrush(material: GlassMaterial, isDark: Boolean, increaseContrast: Boolean): Brush {
-        val strength = material.darkEdge * (if (isDark) 0.19f else 0.28f) * (if (increaseContrast) 1.6f else 1f)
-        val sideAlpha = strength.coerceAtMost(0.55f)
-        val topBottomAlpha = (if (isDark) 0f else strength * 0.35f).coerceAtMost(0.32f)
+        val strength = material.darkEdge * (if (isDark) 0.16f else 0.12f) * (if (increaseContrast) 1.6f else 1f)
+        val sideAlpha = strength.coerceAtMost(0.40f)
+        val topBottomAlpha = (if (isDark) 0f else strength * 0.30f).coerceAtMost(0.18f)
         return Brush.horizontalGradient(
             colorStops = arrayOf(
                 0f to Color.Black.copy(alpha = sideAlpha),
@@ -285,44 +287,38 @@ fun Modifier.rustGlass(
     val face = LiquidGlass.faceColor(material, isDark, settings, tintOverride)
     val rimBrush = LiquidGlass.specularRimBrush(material, isDark, settings.increaseContrast)
     val outerBrush = LiquidGlass.outerDarkLineBrush(material, isDark, settings.increaseContrast)
-    val shadowDp = elevationOverride ?: (material.shadowRadius * 0.6f).dp.coerceAtLeast(1.dp)
-    val shadowAlpha = (material.shadow * if (isDark) 2.2f else 1.4f).coerceIn(0.05f, 0.48f)
-    val borderW = if (settings.increaseContrast) 1.25.dp else material.rimWidth.dp.coerceAtLeast(0.75.dp)
+    val borderW = if (settings.increaseContrast) 1.35.dp else 1.0.dp
 
+    // IMPORTANT: Do NOT use Compose Modifier.shadow() on translucent glass — Compose draws
+    // a solid shadow underneath the clipped face, which bleeds straight through alpha < 1.0
+    // and turns white light glass murky grey! We use crisp edge lines + subtle lower tint instead.
     this
-        .shadow(
-            elevation = if (material.shadowHollow > 0.5f) 4.dp else shadowDp,
-            shape = shape,
-            ambientColor = (tintOverride ?: Color.Black).copy(alpha = shadowAlpha),
-            spotColor = (tintOverride ?: Color.Black).copy(alpha = shadowAlpha * 1.15f),
-            clip = false,
-        )
         .clip(shape)
         .background(face, shape)
         .drawWithCache {
             val topGlow = Brush.verticalGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = material.innerGlow * (if (isDark) 0.24f else 0.44f)),
+                    Color.White.copy(alpha = material.innerGlow * (if (isDark) 0.18f else 0.80f)),
                     Color.Transparent,
                 ),
                 startY = 0f,
-                endY = (size.height * 0.34f).coerceAtLeast(1f),
+                endY = (size.height * 0.32f).coerceAtLeast(1f),
             )
-            // Subtle lower ring shade matching `inner_ring` in glass.wgsl (7.2dp shift)
+            // Subtle lower ring shade matching `inner_ring` in glass.wgsl
             val lowerShade = Brush.verticalGradient(
                 colorStops = arrayOf(
                     0f to Color.Transparent,
-                    0.55f to Color.Transparent,
-                    1f to Color.Black.copy(alpha = (material.innerShadow * 2.2f).coerceIn(0.03f, 0.14f)),
+                    0.72f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = (material.innerShadow * (if (isDark) 2.2f else 0.65f)).coerceIn(0.01f, 0.10f)),
                 ),
             )
             // Subtle chromatic edge warmth/coolness hint matching `dispersion`
-            val edgeDispersion = if (material.dispersion > 0.05f && !settings.reduceTransparency) {
+            val edgeDispersion = if (material.dispersion > 0.05f && !settings.reduceTransparency && !isDark) {
                 Brush.linearGradient(
                     colors = listOf(
-                        Color(0xFF7EC8FF).copy(alpha = material.dispersion * 0.14f),
+                        Color(0xFFAAD8FF).copy(alpha = material.dispersion * 0.14f),
                         Color.Transparent,
-                        Color(0xFFFFB2C8).copy(alpha = material.dispersion * 0.12f),
+                        Color(0xFFFFC7DA).copy(alpha = material.dispersion * 0.12f),
                     ),
                 )
             } else {

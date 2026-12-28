@@ -211,9 +211,9 @@ fun FloatingDock(
 
                     // Resting pill shade (`PILL = (0.083, 0.50)`) or lifted clear `BLOB` lens
                     val pillColor = if (isDark) {
-                        Color.White.copy(alpha = GalleryPalette.TabBarPillDarkAlpha * 0.36f)
+                        Color.White.copy(alpha = 0.13f)
                     } else {
-                        Color.Black.copy(alpha = GalleryPalette.TabBarPillLightAlpha)
+                        Color.Black.copy(alpha = 0.065f)
                     }
 
                     Box(
@@ -244,8 +244,13 @@ fun FloatingDock(
                     Row(modifier = Modifier.fillMaxSize()) {
                         destinations.forEachIndexed { idx, tab ->
                             val isSelected = idx == selectedIndex
+                            val activeTint = if (isDark && settings.accent == GalleryPalette.Blue) {
+                                Color(0xFF3399FF)
+                            } else {
+                                settings.accent
+                            }
                             val tint by animateColorAsState(
-                                targetValue = if (isSelected) settings.accent else surface.textColor.copy(alpha = 0.86f),
+                                targetValue = if (isSelected) activeTint else surface.textColor.copy(alpha = if (isDark) 0.92f else 0.86f),
                                 animationSpec = GallerySprings.resolve(reducedMotion, RustTuning.SNAP.spec()),
                                 label = "tab_tint",
                             )
