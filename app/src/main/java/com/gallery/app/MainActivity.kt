@@ -76,6 +76,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
@@ -270,9 +271,8 @@ private fun GalleryRoot(
             }
     }
 
-    // Live root bounds of visible thumbnails for shared-element open/close transitions
-    // Non-snapshot map so onGloballyPositioned during scroll never triggers Compose recompositions
-    val thumbnailBounds = remember { HashMap<Long, Rect>(128) }
+    // Live root LayoutCoordinates of visible thumbnails; bounds computed lazily only on Viewer open/close
+    val thumbnailCoords = remember { HashMap<Long, LayoutCoordinates>(128) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
@@ -503,7 +503,7 @@ private fun GalleryRoot(
                                     onItemClick = { idx ->
                                         viewerState = ActiveViewerState(items = filtered, initialIndex = idx)
                                     },
-                                    onBoundsUpdated = { id, rect -> thumbnailBounds[id] = rect },
+                                    onCoordsUpdated = { id, coords -> thumbnailCoords[id] = coords },
                                     topContentPadding = headerContentHeight,
                                 )
                             }
@@ -522,7 +522,7 @@ private fun GalleryRoot(
                                 },
                                 onToggleSelection = timelineViewModel::toggleSelection,
                                 onRangeSelection = timelineViewModel::setRangeSelection,
-                                onTileBoundsUpdated = { id, rect -> thumbnailBounds[id] = rect },
+                                onTileCoordsUpdated = { id, coords -> thumbnailCoords[id] = coords },
                                 videoAutoplayEnabled = activeDestination == GalleryDestination.TIMELINE &&
                                     pagerState.settledPage == 1 &&
                                     !pagerState.isScrollInProgress &&
@@ -691,7 +691,9 @@ private fun GalleryRoot(
             ViewerScreen(
                 items = vs.items,
                 initialIndex = vs.initialIndex,
-                sourceBoundsProvider = { id -> thumbnailBounds[id] },
+                sourceBoundsProvider = { id ->
+                    thumbnailCoords[id]?.takeIf { it.isAttached }?.boundsInRoot()
+                },
                 onActiveItemChanged = { _, _ -> },
                 onDismissFinished = { viewerState = null },
                 onToggleFavorite = ::requestFavorite,
@@ -757,7 +759,7 @@ private fun CollectionDetailGrid(
     items: List<MediaItem>,
     onBack: () -> Unit,
     onItemClick: (Int) -> Unit,
-    onBoundsUpdated: (Long, Rect) -> Unit,
+    onCoordsUpdated: (Long, LayoutCoordinates) -> Unit,
     topContentPadding: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val isDark = rememberIsDarkTheme()
@@ -814,7 +816,7 @@ private fun CollectionDetailGrid(
                     modifier = Modifier
                         .aspectRatio(1f)
                         .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .onGloballyPositioned { coords -> onBoundsUpdated(item.id, coords.boundsInRoot()) }
+                        .onGloballyPositioned { coords -> onCoordsUpdated(item.id, coords) }
                         .clickable { onItemClick(idx) },
                 )
             }

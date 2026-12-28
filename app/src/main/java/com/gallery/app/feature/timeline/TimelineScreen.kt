@@ -70,6 +70,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
@@ -122,7 +123,7 @@ fun TimelineScreen(
     onItemClick: (MediaItem, Int) -> Unit,
     onToggleSelection: (Long) -> Unit,
     onRangeSelection: (anchorIndex: Int, currentIndex: Int, baseSelection: Set<Long>, select: Boolean) -> Unit,
-    onTileBoundsUpdated: (mediaId: Long, rect: Rect) -> Unit = { _, _ -> },
+    onTileCoordsUpdated: (mediaId: Long, coords: LayoutCoordinates) -> Unit = { _, _ -> },
     videoAutoplayEnabled: Boolean = true,
     gridState: LazyGridState = rememberLazyGridState(),
     listState: LazyListState = rememberLazyListState(),
@@ -179,7 +180,7 @@ fun TimelineScreen(
                             onItemClick = onItemClick,
                             onToggleSelection = onToggleSelection,
                             onRangeSelection = onRangeSelection,
-                            onTileBoundsUpdated = onTileBoundsUpdated,
+                            onTileCoordsUpdated = onTileCoordsUpdated,
                             videoAutoplayEnabled = videoAutoplayEnabled,
                             gridState = gridState,
                             listState = listState,
@@ -200,7 +201,7 @@ private fun TimelineMediaSurface(
     onItemClick: (MediaItem, Int) -> Unit,
     onToggleSelection: (Long) -> Unit,
     onRangeSelection: (anchorIndex: Int, currentIndex: Int, baseSelection: Set<Long>, select: Boolean) -> Unit,
-    onTileBoundsUpdated: (mediaId: Long, rect: Rect) -> Unit,
+    onTileCoordsUpdated: (mediaId: Long, coords: LayoutCoordinates) -> Unit,
     videoAutoplayEnabled: Boolean,
     gridState: LazyGridState,
     listState: LazyListState,
@@ -248,8 +249,8 @@ private fun TimelineMediaSurface(
     val latestColumnCount by rememberUpdatedState(uiState.columnCount)
     val latestOnSetColumns by rememberUpdatedState(onSetColumns)
 
-    // Drag multi-select state mapped by tile bounds in root coordinates
-    val tileBounds = remember { HashMap<Int, Rect>(128) }
+    // Non-snapshot LayoutCoordinates map: zero boundsInRoot() allocations during scrolling!
+    val tileCoords = remember { HashMap<Int, LayoutCoordinates>(128) }
     var dragSelectActive by remember { mutableStateOf(false) }
     var dragAnchorIndex by remember { mutableStateOf(-1) }
     var dragBaseSelection by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -457,7 +458,7 @@ private fun TimelineMediaSurface(
                             y = containerBounds.top + change.position.y,
                         )
                         dragPointerRootY = rootPos.y
-                        val hitIndex = findTileIndexAt(tileBounds, rootPos)
+                        val hitIndex = findTileIndexAt(tileCoords, rootPos)
                         if (hitIndex != null && dragAnchorIndex >= 0) {
                             latestOnRangeSelection(dragAnchorIndex, hitIndex, dragBaseSelection, dragSelectMode)
                         }
@@ -477,7 +478,7 @@ private fun TimelineMediaSurface(
         val latestIsSelectionMode by rememberUpdatedState(uiState.isSelectionMode)
         val latestOnItemClick by rememberUpdatedState(onItemClick)
         val latestOnToggleSelection by rememberUpdatedState(onToggleSelection)
-        val latestOnTileBoundsUpdated by rememberUpdatedState(onTileBoundsUpdated)
+        val latestOnTileCoordsUpdated by rememberUpdatedState(onTileCoordsUpdated)
 
         val startDragSelection = remember {
             { item: MediaItem, flatIndex: Int ->
@@ -545,9 +546,9 @@ private fun TimelineMediaSurface(
                                 showCheckBadge = uiState.isSelectionMode,
                                 showDurationLabel = uiState.columnCount <= 4,
                                 previewSlot = previewSlot,
-                                onBoundsChanged = { rect ->
-                                    tileBounds[entry.flatIndex] = rect
-                                    latestOnTileBoundsUpdated(entry.item.id, rect)
+                                onCoordsChanged = { coords ->
+                                    tileCoords[entry.flatIndex] = coords
+                                    latestOnTileCoordsUpdated(entry.item.id, coords)
                                 },
                                 onClick = { handleTileClick(entry.item, entry.flatIndex) },
                                 onLongClick = { startDragSelection(entry.item, entry.flatIndex) },
@@ -601,9 +602,9 @@ private fun TimelineMediaSurface(
                                         showCheckBadge = uiState.isSelectionMode,
                                         showDurationLabel = uiState.columnCount <= 4,
                                         previewSlot = previewSlot,
-                                        onBoundsChanged = { rect ->
-                                            tileBounds[tile.flatIndex] = rect
-                                            latestOnTileBoundsUpdated(tile.item.id, rect)
+                                        onCoordsChanged = { coords ->
+                                            tileCoords[tile.flatIndex] = coords
+                                            latestOnTileCoordsUpdated(tile.item.id, coords)
                                         },
                                         onClick = { handleTileClick(tile.item, tile.flatIndex) },
                                         onLongClick = { startDragSelection(tile.item, tile.flatIndex) },
@@ -648,9 +649,9 @@ private fun TimelineMediaSurface(
     }
 }
 
-private fun findTileIndexAt(boundsMap: Map<Int, Rect>, point: Offset): Int? {
-    for ((index, rect) in boundsMap) {
-        if (rect.contains(point)) return index
+private fun findTileIndexAt(coordsMap: Map<Int, LayoutCoordinates>, point: Offset): Int? {
+    for ((index, coords) in coordsMap) {
+        if (coords.isAttached && coords.boundsInRoot().contains(point)) return index
     }
     return null
 }
@@ -696,7 +697,7 @@ private fun MediaGridTile(
     showCheckBadge: Boolean,
     showDurationLabel: Boolean,
     previewSlot: VideoPreviewSlot? = null,
-    onBoundsChanged: (Rect) -> Unit,
+    onCoordsChanged: (LayoutCoordinates) -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -739,7 +740,7 @@ private fun MediaGridTile(
     Box(
         modifier = modifier
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .onGloballyPositioned { coords -> onBoundsChanged(coords.boundsInRoot()) }
+            .onGloballyPositioned { coords -> onCoordsChanged(coords) }
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,

@@ -42,11 +42,19 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.request.crossfade
+import coil3.size.Precision
+import coil3.size.Size
 import com.gallery.app.core.designsystem.CapsuleSquircle
 import com.gallery.app.core.designsystem.GalleryPalette
 import com.gallery.app.core.designsystem.GlassMaterial
@@ -353,8 +361,19 @@ private fun FolderCard(
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
     ) {
         if (summary.coverUri != null) {
+            val context = LocalContext.current
+            val req = remember(summary.coverUri) {
+                ImageRequest.Builder(context)
+                    .data(summary.coverUri)
+                    .size(Size(420, 420))
+                    .precision(Precision.INEXACT)
+                    .allowHardware(true)
+                    .crossfade(false)
+                    .memoryCacheKey("cover_${summary.coverUri}_420")
+                    .build()
+            }
             AsyncImage(
-                model = summary.coverUri,
+                model = req,
                 contentDescription = summary.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
@@ -465,6 +484,13 @@ fun TrashScreen(
                 }
             }
         } else {
+            val context = LocalContext.current
+            val density = LocalDensity.current
+            val configuration = LocalConfiguration.current
+            val thumbPx = remember(configuration.screenWidthDp) {
+                val widthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
+                (widthPx / 3f).toInt().coerceIn(96, 480)
+            }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -474,13 +500,23 @@ fun TrashScreen(
             ) {
                 items(items = items, key = { it.id }) { item ->
                     val daysLeft = MediaStoreOps.remainingTrashDays(item.dateTrashedMs)
+                    val req = remember(item.id, thumbPx) {
+                        ImageRequest.Builder(context)
+                            .data(item.contentUri)
+                            .size(Size(thumbPx, thumbPx))
+                            .precision(Precision.INEXACT)
+                            .allowHardware(true)
+                            .crossfade(false)
+                            .memoryCacheKey("thumb_${item.id}_$thumbPx")
+                            .build()
+                    }
                     Box(
                         modifier = Modifier
                             .aspectRatio(1f)
                             .background(surface.fillColor),
                     ) {
                         AsyncImage(
-                            model = item.contentUri,
+                            model = req,
                             contentDescription = item.displayName,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),

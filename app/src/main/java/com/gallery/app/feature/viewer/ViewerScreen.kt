@@ -56,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -148,6 +149,7 @@ fun ViewerScreen(
     val currentItem = items[currentIndex]
     val latestCurrentItem by rememberUpdatedState(currentItem)
     val latestSourceBoundsProvider by rememberUpdatedState(sourceBoundsProvider)
+    val latestContainerSize by rememberUpdatedState(containerSize)
 
     LaunchedEffect(currentIndex, currentItem.id) {
         currentZoom = 1f
@@ -200,61 +202,71 @@ fun ViewerScreen(
         }
     }
 
-    val dragFraction = (dragOffsetY.value / 520f).coerceIn(0f, 1f)
-    val openFactor = transitionProgress.value.coerceIn(0f, 1f)
-    val effectiveScrimAlpha = (openFactor * (1f - dragFraction * 0.85f) * (1f - backGestureProgress * 0.7f))
-        .coerceIn(0f, 1f)
-
-    // Compute interpolated transform between source thumbnail Rect and full-screen viewport
-    val activeSourceRect = latestSourceBoundsProvider(latestCurrentItem.id)
-    val screenW = containerSize.width.toFloat().coerceAtLeast(1f)
-    val screenH = containerSize.height.toFloat().coerceAtLeast(1f)
-    val sourceScale = if (activeSourceRect != null && containerSize.width > 0) {
-        maxOf(activeSourceRect.width / screenW, activeSourceRect.height / screenH).coerceIn(0.08f, 1f)
-    } else {
-        0.72f
-    }
-    val sourceCenterOffset = if (activeSourceRect != null && containerSize.width > 0) {
-        Offset(
-            x = activeSourceRect.center.x - screenW / 2f,
-            y = activeSourceRect.center.y - screenH / 2f,
-        )
-    } else {
-        Offset.Zero
+    val chromeReady by remember {
+        androidx.compose.runtime.derivedStateOf {
+            transitionProgress.value > 0.82f && (dragOffsetY.value / 520f) < 0.06f
+        }
     }
 
-    val morphScale = lerp(sourceScale, 1f, openFactor)
-    val dragScale = lerp(1f, 0.62f, dragFraction)
-    val backScale = lerp(1f, 0.84f, backGestureProgress)
-    val totalScale = morphScale * dragScale * backScale
-    val tx = lerp(sourceCenterOffset.x, 0f, openFactor) + dragOffsetX.value
-    val ty = lerp(sourceCenterOffset.y, 0f, openFactor) + dragOffsetY.value
-    val cornerDp = ((1f - openFactor) * 18f + dragFraction * 24f + backGestureProgress * 24f).dp
-
+    // Defer animation-value reads into drawBehind / graphicsLayer so ViewerScreen & HorizontalPager
+    // do NOT recompose on every frame during open/close/drag/predictive-back springs!
     Box(
         modifier = modifier
             .fillMaxSize()
             .onSizeChanged { containerSize = it },
     ) {
-        // Scrim backdrop
+        // Scrim backdrop (reads animated progress strictly in draw phase)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = effectiveScrimAlpha)),
+                .drawBehind {
+                    val dragFraction = (dragOffsetY.value / 520f).coerceIn(0f, 1f)
+                    val openFactor = transitionProgress.value.coerceIn(0f, 1f)
+                    val alpha = (openFactor * (1f - dragFraction * 0.85f) * (1f - backGestureProgress * 0.7f))
+                        .coerceIn(0f, 1f)
+                    drawRect(Color.Black.copy(alpha = alpha))
+                },
         )
 
-        // Transformable shared-element + swipe-down-to-dismiss content host
+        // Transformable shared-element + swipe-down-to-dismiss content host (GPU layer only)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
+                    val openFactor = transitionProgress.value.coerceIn(0f, 1f)
+                    val dragFraction = (dragOffsetY.value / 520f).coerceIn(0f, 1f)
+                    val activeSourceRect = latestSourceBoundsProvider(latestCurrentItem.id)
+                    val curSize = latestContainerSize
+                    val screenW = curSize.width.toFloat().coerceAtLeast(1f)
+                    val screenH = curSize.height.toFloat().coerceAtLeast(1f)
+                    val sourceScale = if (activeSourceRect != null && curSize.width > 0) {
+                        maxOf(activeSourceRect.width / screenW, activeSourceRect.height / screenH).coerceIn(0.08f, 1f)
+                    } else {
+                        0.72f
+                    }
+                    val sourceCenterOffset = if (activeSourceRect != null && curSize.width > 0) {
+                        Offset(
+                            x = activeSourceRect.center.x - screenW / 2f,
+                            y = activeSourceRect.center.y - screenH / 2f,
+                        )
+                    } else {
+                        Offset.Zero
+                    }
+                    val morphScale = lerp(sourceScale, 1f, openFactor)
+                    val dragScale = lerp(1f, 0.62f, dragFraction)
+                    val backScale = lerp(1f, 0.84f, backGestureProgress)
+                    val totalScale = morphScale * dragScale * backScale
+                    val tx = lerp(sourceCenterOffset.x, 0f, openFactor) + dragOffsetX.value
+                    val ty = lerp(sourceCenterOffset.y, 0f, openFactor) + dragOffsetY.value
+                    val cornerPx = ((1f - openFactor) * 18f + dragFraction * 24f + backGestureProgress * 24f).dp.toPx()
+
                     scaleX = totalScale
                     scaleY = totalScale
                     translationX = tx
                     translationY = ty
                     transformOrigin = TransformOrigin.Center
-                    shape = RoundedCornerShape(cornerDp)
-                    clip = cornerDp > 0.dp
+                    shape = RoundedCornerShape(cornerPx)
+                    clip = cornerPx > 0.5f
                 }
                 .pointerInput(currentZoom, isDismissing) {
                     if (isDismissing) return@pointerInput
@@ -331,7 +343,7 @@ fun ViewerScreen(
                     VideoViewerPage(
                         item = pageItem,
                         isActive = isSettledActive && !isDismissing,
-                        controlsVisible = chromeVisible && openFactor > 0.85f && dragFraction < 0.08f,
+                        controlsVisible = chromeVisible && chromeReady,
                         onToggleChrome = { chromeVisible = !chromeVisible },
                     )
                 } else {
@@ -347,7 +359,7 @@ fun ViewerScreen(
 
         // Liquid-glass top chrome bar
         AnimatedVisibility(
-            visible = chromeVisible && openFactor > 0.82f && dragFraction < 0.06f && !isDismissing,
+            visible = chromeVisible && chromeReady && !isDismissing,
             enter = fadeIn(GallerySprings.standard()) + slideInVertically(GallerySprings.standard()) { -it / 2 },
             exit = fadeOut(GallerySprings.standard()) + slideOutVertically(GallerySprings.standard()) { -it / 2 },
             modifier = Modifier
@@ -410,7 +422,7 @@ fun ViewerScreen(
 
         // Liquid-glass bottom floating action capsule
         AnimatedVisibility(
-            visible = chromeVisible && openFactor > 0.82f && dragFraction < 0.06f && !isDismissing,
+            visible = chromeVisible && chromeReady && !isDismissing,
             enter = fadeIn(GallerySprings.standard()) + slideInVertically(GallerySprings.standard()) { it / 2 },
             exit = fadeOut(GallerySprings.standard()) + slideOutVertically(GallerySprings.standard()) { it / 2 },
             modifier = Modifier
