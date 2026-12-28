@@ -238,10 +238,15 @@ private fun GalleryRoot(
     val snackbarHostState = remember { SnackbarHostState() }
 
     val uiState by timelineViewModel.uiState.collectAsState()
-    val activeMediaFlow = remember { app.mediaRepository.observeActiveMedia() }
-    val collectionsSnapshot by remember {
-        app.collectionRepository.observeCollections(activeMediaFlow)
-    }.collectAsState(initial = CollectionsSnapshot())
+    val hasMediaAccess = uiState.accessState == MediaAccessState.GRANTED_FULL ||
+        uiState.accessState == MediaAccessState.GRANTED_PARTIAL
+    // Re-subscribe whenever media access is granted/changed so ContentObserver is always registered
+    // (fixes Collections staying empty on fresh install until a favourite triggers a refresh!).
+    val collectionsSnapshot by remember(hasMediaAccess) {
+        app.collectionRepository.observeCollections(
+            activeMedia = timelineViewModel.uiState.map { it.sortedItems },
+        )
+    }.collectAsState(initial = CollectionsSnapshot(isLoading = hasMediaAccess))
     val recentSearches by remember {
         app.database.metaDao().observeRecentSearches().map { list -> list.map { it.query } }
     }.collectAsState(initial = emptyList())

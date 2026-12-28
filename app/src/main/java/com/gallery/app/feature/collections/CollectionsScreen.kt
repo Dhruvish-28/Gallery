@@ -92,6 +92,16 @@ fun CollectionsScreen(
     var showCreateDialog by remember { mutableStateOf(false) }
     var newAlbumName by remember { mutableStateOf("") }
 
+    if (snapshot.isLoading && snapshot.smart.isEmpty() && snapshot.folders.isEmpty() && snapshot.albums.isEmpty()) {
+        Box(
+            modifier = modifier.fillMaxSize().padding(top = topContentPadding),
+            contentAlignment = Alignment.Center,
+        ) {
+            androidx.compose.material3.CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+        }
+        return
+    }
+
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),

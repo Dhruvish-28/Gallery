@@ -43,6 +43,7 @@ data class CollectionSummary(
 
 @Immutable
 data class CollectionsSnapshot(
+    val isLoading: Boolean = true,
     val smart: List<CollectionSummary> = emptyList(),
     val folders: List<CollectionSummary> = emptyList(),
     val albums: List<CollectionSummary> = emptyList(),
@@ -147,6 +148,7 @@ class CollectionRepository(
             }
 
             CollectionsSnapshot(
+                isLoading = false,
                 smart = smart,
                 folders = folders,
                 albums = albumSummaries,
