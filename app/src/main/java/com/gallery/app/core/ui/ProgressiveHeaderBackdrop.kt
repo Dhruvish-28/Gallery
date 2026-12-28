@@ -57,9 +57,9 @@ fun ProgressiveHeaderBackdrop(
         contentLayer != null
 
     val effectiveTopAlpha = tintAlphaMax ?: when {
-        settings.reduceTransparency -> 0.96f
-        isDark -> 0.78f
-        else -> 0.82f
+        settings.reduceTransparency -> 0.98f
+        isDark -> 0.92f
+        else -> 0.94f
     }
 
     val blurPx = with(density) { blurRadius.toPx() }
