@@ -47,8 +47,27 @@ class TimelineViewModel(
     val uiState: StateFlow<TimelineUiState> = _uiState.asStateFlow()
 
     private var rawItems: List<MediaItem> = emptyList()
+    private var pendingItems: List<MediaItem>? = null
+    private var isScrollActive: Boolean = false
     private var mediaCollectionJob: Job? = null
     private var rebuildJob: Job? = null
+
+    /**
+     * Defers background MediaStore list rebuilds while the user is actively flinging
+     * so scroll position never bounces or jumps mid-gesture.
+     */
+    fun setScrollInProgress(active: Boolean) {
+        if (isScrollActive == active) return
+        isScrollActive = active
+        if (!active) {
+            val deferred = pendingItems
+            pendingItems = null
+            if (deferred != null && deferred != rawItems) {
+                rawItems = deferred
+                rebuildEntries()
+            }
+        }
+    }
 
     fun onAccessStateChanged(newState: MediaAccessState) {
         val previous = _uiState.value.accessState
@@ -94,6 +113,12 @@ class TimelineViewModel(
                     }
                 }
                 .collect { items ->
+                    // Ignore identical ContentObserver emissions to avoid unnecessary list diffs & scroll jumps
+                    if (items == rawItems) return@collect
+                    if (isScrollActive && rawItems.isNotEmpty()) {
+                        pendingItems = items
+                        return@collect
+                    }
                     rawItems = items
                     rebuildEntries()
                 }

@@ -515,14 +515,22 @@ private fun GalleryRoot(
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 val dy = available.y
                 if (dy < -4f) {
-                    accumulated = (accumulated + dy).coerceAtLeast(-80f)
-                    if (accumulated < -24f && dockVisible) dockVisible = false
+                    accumulated = (accumulated + dy).coerceAtLeast(-96f)
+                    if (accumulated < -48f && dockVisible) dockVisible = false
                 } else if (dy > 4f) {
-                    accumulated = (accumulated + dy).coerceAtMost(80f)
-                    if (accumulated > 14f && !dockVisible) dockVisible = true
+                    accumulated = (accumulated + dy).coerceAtMost(96f)
+                    if (accumulated > 28f && !dockVisible) dockVisible = true
                 }
                 return Offset.Zero
             }
+        }
+    }
+
+    LaunchedEffect(timelineGridState, timelineListState) {
+        androidx.compose.runtime.snapshotFlow {
+            timelineGridState.isScrollInProgress || timelineListState.isScrollInProgress
+        }.collect { scrolling ->
+            timelineViewModel.setScrollInProgress(scrolling)
         }
     }
 
