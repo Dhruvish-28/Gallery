@@ -39,9 +39,15 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.gallery.app.core.designsystem.liquidGlass
-import com.gallery.app.core.designsystem.rememberIsDarkTheme
+import com.gallery.app.core.designsystem.CapsuleSquircle
+import com.gallery.app.core.designsystem.GlassMaterial
+import com.gallery.app.core.designsystem.LocalIsDarkTheme
+import com.gallery.app.core.designsystem.LocalSurface
+import com.gallery.app.core.designsystem.RustGlassBackdrop
+import com.gallery.app.core.designsystem.RustGlassSurface
+import com.gallery.app.core.designsystem.rustGlass
 import com.gallery.app.core.icons.GalleryIcons
+import com.gallery.app.core.ui.RustGlassSegmented
 import com.gallery.app.domain.model.MediaItem
 
 @Composable
@@ -54,7 +60,8 @@ fun SearchScreen(
     onResultClick: (List<MediaItem>, Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isDark = rememberIsDarkTheme()
+    val isDark = LocalIsDarkTheme.current
+    val surface = RustGlassSurface.content(dark = isDark)
     var query by remember { mutableStateOf("") }
     var activeChip by remember { mutableStateOf(SearchFilterChip.ALL) }
 
@@ -69,76 +76,82 @@ fun SearchScreen(
         )
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding(),
-    ) {
-        // Liquid-glass search input pill
-        Row(
+    Box(modifier = modifier.fillMaxSize()) {
+        RustGlassBackdrop()
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-                .height(50.dp)
-                .liquidGlass(CircleShape, isDark = isDark, elevation = 10.dp)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .fillMaxSize()
+                .statusBarsPadding(),
         ) {
-            Box(
+            // `REGULAR` glass capsule search field matching rust-glass `TabBar::search`
+            Row(
                 modifier = Modifier
-                    .size(36.dp)
-                    .clickable(onClick = onBack),
-                contentAlignment = Alignment.Center,
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .height(48.dp) // FIELD = 48
+                    .rustGlass(CapsuleSquircle, GlassMaterial.REGULAR, isDark = isDark, elevationOverride = 10.dp)
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(GalleryIcons.ArrowBack, contentDescription = "Back", modifier = Modifier.size(20.dp))
-            }
-            Spacer(modifier = Modifier.width(6.dp))
-            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (query.isEmpty()) {
-                    Text(
-                        text = "Search photos, folders, dates, albums…",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                BasicTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            if (query.isNotEmpty()) {
                 Box(
                     modifier = Modifier
                         .size(36.dp)
-                        .clickable { query = "" },
+                        .clickable(onClick = onBack),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(GalleryIcons.Close, contentDescription = "Clear", modifier = Modifier.size(18.dp))
+                    Icon(GalleryIcons.ArrowBack, contentDescription = "Back", tint = surface.textColor, modifier = Modifier.size(20.dp))
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = "Search photos, folders, dates…",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = surface.tertiaryColor,
+                        )
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = surface.textColor),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (query.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clickable { query = "" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(GalleryIcons.Close, contentDescription = "Clear", tint = surface.secondaryColor, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
-        }
 
-        // Quick filter chips
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            SearchFilterChip.entries.forEach { chip ->
-                FilterChip(
-                    selected = activeChip == chip,
-                    onClick = { activeChip = chip },
-                    label = { Text(chip.label) },
+            // Segmented quick filter control
+            Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                RustGlassSegmented(
+                    labels = listOf("All", "Photos", "Videos", "Favs"),
+                    selectedIndex = when (activeChip) {
+                        SearchFilterChip.ALL -> 0
+                        SearchFilterChip.PHOTOS -> 1
+                        SearchFilterChip.VIDEOS -> 2
+                        SearchFilterChip.FAVORITES -> 3
+                        else -> 0
+                    },
+                    onSelect = { idx ->
+                        activeChip = when (idx) {
+                            0 -> SearchFilterChip.ALL
+                            1 -> SearchFilterChip.PHOTOS
+                            2 -> SearchFilterChip.VIDEOS
+                            else -> SearchFilterChip.FAVORITES
+                        }
+                    },
                 )
             }
-        }
 
         // Recent searches
         if (query.isEmpty() && recentQueries.isNotEmpty()) {
@@ -199,4 +212,5 @@ fun SearchScreen(
             }
         }
     }
+}
 }

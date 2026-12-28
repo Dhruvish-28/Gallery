@@ -264,10 +264,6 @@ object LiquidGlass {
         val luma = 0.299f * background.red + 0.587f * background.green + 0.114f * background.blue
         return luma < 0.45f
     }
-
-    fun editorialGlowBrush(isDark: Boolean, accent: Color): Brush = Brush.radialGradient(
-        colors = listOf(accent.copy(alpha = if (isDark) 0.18f else 0.10f), Color.Transparent),
-    )
 }
 
 private fun lerpF(a: Float, b: Float, t: Float) = a + (b - a) * t

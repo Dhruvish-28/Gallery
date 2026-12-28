@@ -17,22 +17,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,31 +36,38 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.gallery.app.core.designsystem.CapsuleSquircle
 import com.gallery.app.core.designsystem.GalleryPalette
-import com.gallery.app.core.designsystem.LiquidGlass
-import com.gallery.app.core.designsystem.liquidGlass
-import com.gallery.app.core.designsystem.liquidGlassTapGlow
-import com.gallery.app.core.designsystem.rememberIsDarkTheme
+import com.gallery.app.core.designsystem.GlassMaterial
+import com.gallery.app.core.designsystem.LocalIsDarkTheme
+import com.gallery.app.core.designsystem.LocalSurface
+import com.gallery.app.core.designsystem.RustGlassSurface
+import com.gallery.app.core.designsystem.rustGlass
+import com.gallery.app.core.designsystem.squircle
 import com.gallery.app.core.icons.GalleryIcons
 import com.gallery.app.core.motion.galleryScaleFeedback
+import com.gallery.app.core.ui.RustButtonKind
+import com.gallery.app.core.ui.RustButtonSize
+import com.gallery.app.core.ui.RustContentCard
+import com.gallery.app.core.ui.RustGlassButton
 import com.gallery.app.data.mediastore.MediaStoreOps
 import com.gallery.app.data.repository.CollectionId
 import com.gallery.app.data.repository.CollectionSummary
 import com.gallery.app.data.repository.CollectionsSnapshot
 import com.gallery.app.domain.model.MediaItem
 
+/**
+ * Collections screen restyled to match rust-glass `section` + `SettingsRow`
+ * + `ui.card` (`preview/settings.jpg` & `preview/lists.jpg`).
+ */
 @Composable
 fun CollectionsScreen(
     snapshot: CollectionsSnapshot,
@@ -73,48 +75,49 @@ fun CollectionsScreen(
     onCreateAlbum: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isDark = rememberIsDarkTheme()
+    val surface = LocalSurface.current
     var showCreateDialog by remember { mutableStateOf(false) }
     var newAlbumName by remember { mutableStateOf("") }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 110.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        // Peeking horizontal editorial glass carousel for Smart Collections
+        // Grouped Library section matching rust-glass Settings rows
         item(key = "smart_section") {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Highlights",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = "Library",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = surface.textColor,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(horizontal = 2.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    items(items = snapshot.smart, key = { it.title }) { summary ->
-                        SmartCollectionGlassTile(
-                            summary = summary,
-                            icon = when (summary.id) {
-                                CollectionId.Favorites -> GalleryIcons.FavoriteFilled
-                                CollectionId.Videos -> GalleryIcons.Videocam
-                                CollectionId.Screenshots -> GalleryIcons.Screenshot
-                                CollectionId.Trash -> GalleryIcons.Delete
-                                else -> GalleryIcons.Collections
-                            },
-                            accentTint = if (summary.id == CollectionId.Trash) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            },
-                            isDark = isDark,
-                            onClick = { onOpenCollection(summary) },
-                            modifier = Modifier.width(172.dp),
-                        )
+                RustContentCard(modifier = Modifier.fillMaxWidth()) {
+                    Column {
+                        snapshot.smart.forEachIndexed { idx, summary ->
+                            val (icon, tint) = when (summary.id) {
+                                CollectionId.Favorites -> GalleryIcons.FavoriteFilled to GalleryPalette.Pink
+                                CollectionId.Videos -> GalleryIcons.Videocam to GalleryPalette.Blue
+                                CollectionId.Screenshots -> GalleryIcons.Screenshot to GalleryPalette.Teal
+                                CollectionId.Trash -> GalleryIcons.Delete to GalleryPalette.Red
+                                else -> GalleryIcons.Collections to GalleryPalette.Purple
+                            }
+                            CollectionListRow(
+                                icon = icon,
+                                iconTint = tint,
+                                title = summary.title,
+                                subtitle = summary.subtitle,
+                                count = summary.count,
+                                onClick = { onOpenCollection(summary) },
+                            )
+                            if (idx < snapshot.smart.lastIndex) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(start = 58.dp, end = 16.dp),
+                                    color = surface.separatorColor,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -122,7 +125,7 @@ fun CollectionsScreen(
 
         // Custom Albums section
         item(key = "albums_section") {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -132,78 +135,52 @@ fun CollectionsScreen(
                 ) {
                     Text(
                         text = "Albums",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = surface.textColor,
                     )
-                    Row(
-                        modifier = Modifier
-                            .height(34.dp)
-                            .liquidGlass(CircleShape, isDark = isDark, amberTinted = true, elevation = 4.dp)
-                            .clickable {
-                                newAlbumName = ""
-                                showCreateDialog = true
-                            }
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = GalleryIcons.Add,
-                            contentDescription = "New album",
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "New",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                    }
+                    RustGlassButton(
+                        label = "New",
+                        icon = GalleryIcons.Add,
+                        kind = RustButtonKind.Glass,
+                        size = RustButtonSize.Small,
+                        onClick = {
+                            newAlbumName = ""
+                            showCreateDialog = true
+                        },
+                    )
                 }
 
                 if (snapshot.albums.isEmpty()) {
-                    val dashColor = MaterialTheme.colorScheme.outline
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(22.dp))
-                            .drawBehind {
-                                drawRoundRect(
-                                    color = dashColor,
-                                    cornerRadius = CornerRadius(22.dp.toPx(), 22.dp.toPx()),
-                                    style = Stroke(
-                                        width = 1.4.dp.toPx(),
-                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f),
-                                    ),
-                                )
-                            }
-                            .clickable {
-                                newAlbumName = ""
-                                showCreateDialog = true
-                            }
-                            .padding(20.dp),
-                    ) {
+                    RustContentCard(modifier = Modifier.fillMaxWidth()) {
                         Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    newAlbumName = ""
+                                    showCreateDialog = true
+                                }
+                                .padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(38.dp)
-                                    .liquidGlass(CircleShape, isDark = isDark, elevation = 4.dp),
+                                    .size(34.dp)
+                                    .clip(squircle(10.dp))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     imageVector = GalleryIcons.Add,
                                     contentDescription = "New album",
-                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
                             Text(
                                 text = "Create an album to group trips or projects without duplicating files.",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = surface.secondaryColor,
                             )
                         }
                     }
@@ -214,9 +191,8 @@ fun CollectionsScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             pair.forEach { album ->
-                                FolderGlassCard(
+                                FolderCard(
                                     summary = album,
-                                    isDark = isDark,
                                     onClick = { onOpenCollection(album) },
                                     modifier = Modifier.weight(1f),
                                 )
@@ -231,11 +207,11 @@ fun CollectionsScreen(
         // Device folders
         if (snapshot.folders.isNotEmpty()) {
             item(key = "folders_section") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = "On this device",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = surface.textColor,
                         modifier = Modifier.padding(horizontal = 4.dp),
                     )
                     snapshot.folders.chunked(2).forEach { pair ->
@@ -244,9 +220,8 @@ fun CollectionsScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             pair.forEach { folder ->
-                                FolderGlassCard(
+                                FolderCard(
                                     summary = folder,
-                                    isDark = isDark,
                                     onClick = { onOpenCollection(folder) },
                                     modifier = Modifier.weight(1f),
                                 )
@@ -260,173 +235,115 @@ fun CollectionsScreen(
     }
 
     if (showCreateDialog) {
+        val isDark = LocalIsDarkTheme.current
         AlertDialog(
             onDismissRequest = { showCreateDialog = false },
-            title = { Text("New album") },
+            containerColor = if (isDark) GalleryPalette.DarkOpaqueSheet else Color.White,
+            shape = squircle(30.dp), // modal corner = 30
+            title = { Text("New album", style = MaterialTheme.typography.titleLarge) },
             text = {
                 OutlinedTextField(
                     value = newAlbumName,
                     onValueChange = { newAlbumName = it },
                     label = { Text("Album name") },
                     singleLine = true,
+                    shape = CapsuleSquircle,
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
             confirmButton = {
-                Button(
+                RustGlassButton(
+                    label = "Create",
+                    kind = RustButtonKind.Prominent,
                     onClick = {
                         if (newAlbumName.isNotBlank()) {
                             onCreateAlbum(newAlbumName.trim())
                             showCreateDialog = false
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                ) {
-                    Text("Create")
-                }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { showCreateDialog = false }) { Text("Cancel") }
+                RustGlassButton(
+                    label = "Cancel",
+                    kind = RustButtonKind.Glass,
+                    onClick = { showCreateDialog = false },
+                )
             },
         )
     }
 }
 
-/**
- * Frosted "pocket" card with a crisp white tilted mini-card peeking behind
- * a translucent slate-mint glass front panel (inspired by Synthex pocket cards).
- */
 @Composable
-private fun SmartCollectionGlassTile(
-    summary: CollectionSummary,
+private fun CollectionListRow(
     icon: ImageVector,
-    accentTint: Color,
-    isDark: Boolean,
+    iconTint: Color,
+    title: String,
+    subtitle: String?,
+    count: Int,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    Box(
-        modifier = modifier
-            .height(166.dp)
-            .galleryScaleFeedback(interactionSource = interactionSource, pressedScale = 0.96f)
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
+    val surface = LocalSurface.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Peeking tilted highlight mini-card behind the frosted front pocket
         Box(
             modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 6.dp, start = 16.dp, end = 16.dp)
-                .fillMaxWidth()
-                .height(64.dp)
-                .rotate(if (summary.title.length % 2 == 0) -3.5f else 3.5f)
-                .clip(RoundedCornerShape(16.dp))
-                .background(if (isDark) Color(0xFF1F384A) else Color.White),
+                .size(30.dp)
+                .clip(squircle(8.dp))
+                .background(iconTint),
+            contentAlignment = Alignment.Center,
         ) {
-            if (summary.coverUri != null) {
-                AsyncImage(
-                    model = summary.coverUri,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    accentTint.copy(alpha = 0.20f),
-                                    Color.White.copy(alpha = if (isDark) 0.04f else 0.7f),
-                                ),
-                            ),
-                        ),
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(17.dp),
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = surface.textColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = surface.secondaryColor,
                 )
             }
         }
-
-        // Frosted front glass pocket
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(134.dp)
-                .liquidGlass(RoundedCornerShape(24.dp), isDark = isDark, elevation = 10.dp)
-                .liquidGlassTapGlow(glowColor = accentTint)
-                .padding(16.dp),
-        ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(accentTint.copy(alpha = if (isDark) 0.20f else 0.10f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = accentTint,
-                            modifier = Modifier.size(17.dp),
-                        )
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = if (isDark) GalleryPalette.DarkAccentContainer else GalleryPalette.LightInk,
-                    ) {
-                        Text(
-                            text = summary.subtitle ?: "Smart",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isDark) GalleryPalette.DarkOnAccentContainer else Color.White,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
-                    }
-                }
-                Column {
-                    Text(
-                        text = "${summary.count}",
-                        style = MaterialTheme.typography.displaySmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = summary.title,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
+        Text(
+            text = "$count",
+            style = MaterialTheme.typography.bodyMedium,
+            color = surface.secondaryColor,
+        )
     }
 }
 
 @Composable
-private fun FolderGlassCard(
+private fun FolderCard(
     summary: CollectionSummary,
-    isDark: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val surface = LocalSurface.current
     Box(
         modifier = modifier
             .aspectRatio(1.06f)
-            .galleryScaleFeedback(interactionSource = interactionSource, pressedScale = 0.96f)
-            .liquidGlass(RoundedCornerShape(22.dp), isDark = isDark, elevation = 6.dp)
+            .galleryScaleFeedback(interactionSource = interactionSource, pressedScale = 1.03f)
+            .clip(squircle(22.dp))
+            .background(surface.fillColor)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
     ) {
         if (summary.coverUri != null) {
@@ -441,8 +358,8 @@ private fun FolderGlassCard(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.68f)),
-                            startY = 80f,
+                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f)),
+                            startY = 90f,
                         ),
                     ),
             )
@@ -454,15 +371,15 @@ private fun FolderGlassCard(
         ) {
             Text(
                 text = summary.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (summary.coverUri != null) Color.White else MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.titleLarge,
+                color = if (summary.coverUri != null) Color.White else surface.textColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = "${summary.count} items",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (summary.coverUri != null) Color.White.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (summary.coverUri != null) Color.White.copy(alpha = 0.8f) else surface.secondaryColor,
             )
         }
     }
@@ -477,57 +394,67 @@ fun TrashScreen(
     onEmptyTrash: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isDark = rememberIsDarkTheme()
+    val isDark = LocalIsDarkTheme.current
+    val surface = RustGlassSurface.content(dark = isDark)
     var confirmEmpty by remember { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .liquidGlass(CircleShape, isDark = isDark, elevation = 6.dp)
+                    .size(44.dp)
+                    .rustGlass(CircleShape, GlassMaterial.REGULAR, isDark = isDark)
                     .clickable(onClick = onBack),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = GalleryIcons.ArrowBack,
                     contentDescription = "Back",
-                    tint = MaterialTheme.colorScheme.onSurface,
+                    tint = surface.textColor,
                     modifier = Modifier.size(20.dp),
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text("Trash", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
+                Text("Trash", style = MaterialTheme.typography.titleLarge, color = surface.textColor)
                 Text(
                     "Items are permanently removed after 30 days",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = surface.secondaryColor,
                 )
             }
             if (items.isNotEmpty()) {
-                TextButton(onClick = { confirmEmpty = true }) {
-                    Text("Empty", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
-                }
+                RustGlassButton(
+                    label = "Empty",
+                    kind = RustButtonKind.Glass,
+                    size = RustButtonSize.Small,
+                    tint = GalleryPalette.Red,
+                    onClick = { confirmEmpty = true },
+                )
             }
         }
 
         if (items.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = GalleryIcons.Delete,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                        modifier = Modifier.size(42.dp),
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text("Trash is empty", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+                RustContentCard(modifier = Modifier.padding(horizontal = 32.dp)) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Icon(
+                            imageVector = GalleryIcons.Delete,
+                            contentDescription = null,
+                            tint = surface.tertiaryColor,
+                            modifier = Modifier.size(38.dp),
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text("Trash is empty", style = MaterialTheme.typography.titleMedium, color = surface.textColor)
+                    }
                 }
             }
         } else {
@@ -543,7 +470,7 @@ fun TrashScreen(
                     Box(
                         modifier = Modifier
                             .aspectRatio(1f)
-                            .background(MaterialTheme.colorScheme.surfaceContainer),
+                            .background(surface.fillColor),
                     ) {
                         AsyncImage(
                             model = item.contentUri,
@@ -555,7 +482,7 @@ fun TrashScreen(
                             modifier = Modifier
                                 .align(Alignment.TopStart)
                                 .padding(4.dp),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = squircle(8.dp),
                             color = GalleryPalette.BadgeScrim,
                         ) {
                             Text(
@@ -576,7 +503,7 @@ fun TrashScreen(
                             Icon(
                                 imageVector = GalleryIcons.Restore,
                                 contentDescription = "Restore",
-                                tint = GalleryPalette.DarkAccent,
+                                tint = GalleryPalette.Blue,
                                 modifier = Modifier
                                     .size(20.dp)
                                     .clickable { onRestore(item) },
@@ -584,7 +511,7 @@ fun TrashScreen(
                             Icon(
                                 imageVector = GalleryIcons.Delete,
                                 contentDescription = "Delete forever",
-                                tint = Color(0xFFFF8A8A),
+                                tint = GalleryPalette.Red,
                                 modifier = Modifier
                                     .size(20.dp)
                                     .clickable { onDeletePermanently(item) },
@@ -599,19 +526,26 @@ fun TrashScreen(
     if (confirmEmpty) {
         AlertDialog(
             onDismissRequest = { confirmEmpty = false },
+            containerColor = if (isDark) GalleryPalette.DarkOpaqueSheet else Color.White,
+            shape = squircle(30.dp),
             title = { Text("Empty Trash?") },
             text = { Text("All ${items.size} items in Trash will be permanently deleted.") },
             confirmButton = {
-                Button(
+                RustGlassButton(
+                    label = "Delete all",
+                    tint = GalleryPalette.Red,
                     onClick = {
                         confirmEmpty = false
                         onEmptyTrash()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                ) { Text("Delete all") }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { confirmEmpty = false }) { Text("Cancel") }
+                RustGlassButton(
+                    label = "Cancel",
+                    kind = RustButtonKind.Glass,
+                    onClick = { confirmEmpty = false },
+                )
             },
         )
     }

@@ -59,11 +59,22 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.gallery.app.core.designsystem.LiquidGlass
+import com.gallery.app.core.designsystem.GalleryPalette
+import com.gallery.app.core.designsystem.GlassMaterial
+import com.gallery.app.core.designsystem.LocalIsDarkTheme
+import com.gallery.app.core.designsystem.LocalSurface
+import com.gallery.app.core.designsystem.RustGlassSurface
 import com.gallery.app.core.designsystem.liquidGlass
-import com.gallery.app.core.designsystem.liquidGlassTapGlow
 import com.gallery.app.core.designsystem.rememberIsDarkTheme
+import com.gallery.app.core.designsystem.rustGlass
+import com.gallery.app.core.designsystem.squircle
 import com.gallery.app.core.icons.GalleryIcons
+import com.gallery.app.core.ui.RustButtonKind
+import com.gallery.app.core.ui.RustContentCard
+import com.gallery.app.core.ui.RustGlassButton
+import com.gallery.app.core.ui.RustGlassProgressBar
+import com.gallery.app.core.ui.RustGlassSlider
+import com.gallery.app.core.ui.RustGlassToggle
 import com.gallery.app.domain.model.MediaItem
 import kotlinx.coroutines.launch
 
@@ -157,38 +168,44 @@ private fun StudioToolCard(
     isDark: Boolean,
     onClick: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .liquidGlass(RoundedCornerShape(26.dp), isDark = isDark, elevation = 10.dp)
-            .liquidGlassTapGlow(glowColor = MaterialTheme.colorScheme.primary)
-            .background(LiquidGlass.editorialGlowBrush(isDark = isDark, accent = MaterialTheme.colorScheme.primary))
-            .clickable(onClick = onClick)
-            .padding(20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
+    val surface = RustGlassSurface.content(dark = isDark)
+    val badgeTint = when (title) {
+        "Collage" -> GalleryPalette.Orange
+        "GIF maker" -> GalleryPalette.Pink
+        else -> GalleryPalette.Blue
+    }
+    RustContentCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
             modifier = Modifier
-                .size(54.dp)
-                .liquidGlass(RoundedCornerShape(18.dp), isDark = isDark, amberTinted = true, elevation = 4.dp),
-            contentAlignment = Alignment.Center,
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(26.dp),
-            )
-        }
-        Spacer(modifier = Modifier.width(16.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(squircle(14.dp))
+                    .background(badgeTint),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleLarge, color = surface.textColor)
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = surface.secondaryColor,
+                )
+            }
         }
     }
 }
@@ -383,11 +400,11 @@ private fun GifBuilder(
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Loop forever", style = MaterialTheme.typography.bodyMedium)
-                Switch(checked = loop, onCheckedChange = { loop = it })
+                RustGlassToggle(checked = loop, onCheckedChange = { loop = it })
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Reverse order", style = MaterialTheme.typography.bodyMedium)
-                Switch(checked = reverse, onCheckedChange = { reverse = it })
+                RustGlassToggle(checked = reverse, onCheckedChange = { reverse = it })
             }
         }
 
@@ -399,7 +416,7 @@ private fun GifBuilder(
             modifier = Modifier.weight(1f),
         )
 
-        if (exporting) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+        if (exporting) RustGlassProgressBar(progress = progress, modifier = Modifier.fillMaxWidth())
 
         Button(
             onClick = {
@@ -511,7 +528,7 @@ private fun SlideshowBuilder(
             modifier = Modifier.weight(1f),
         )
 
-        if (exporting) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+        if (exporting) RustGlassProgressBar(progress = progress, modifier = Modifier.fillMaxWidth())
 
         Button(
             onClick = {

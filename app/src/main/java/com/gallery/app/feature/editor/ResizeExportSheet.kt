@@ -31,6 +31,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.gallery.app.core.designsystem.GalleryPalette
+import com.gallery.app.core.designsystem.LocalSurface
+import com.gallery.app.core.designsystem.RustGlassSurface
+import com.gallery.app.core.designsystem.squircle
+import com.gallery.app.core.ui.RustButtonKind
+import com.gallery.app.core.ui.RustButtonSize
+import com.gallery.app.core.ui.RustGlassButton
+import com.gallery.app.core.ui.RustGlassSegmented
+import com.gallery.app.core.ui.RustGlassSlider
 import com.gallery.app.data.mediastore.MediaStoreOps
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -55,110 +63,82 @@ fun ResizeExportSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xF01C1C22),
+        containerColor = GalleryPalette.DarkOpaqueSheet,
         contentColor = Color.White,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = squircle(30.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 22.dp)
-                .padding(bottom = 26.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Resize before export", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                Text(
-                    text = "$outW × $outH  •  ~${MediaStoreOps.formatBytes(estBytes)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = GalleryPalette.DarkAccent,
-                )
-            }
-
-            Text("Max dimension", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.7f))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ExportSizePreset.entries.forEach { preset ->
-                    FilterChip(
-                        selected = spec.maxEdgePx == preset.maxEdgePx,
-                        onClick = { spec = spec.copy(maxEdgePx = preset.maxEdgePx, scalePercent = 100) },
-                        label = { Text(preset.label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = GalleryPalette.DarkAccent.copy(alpha = 0.28f),
-                            selectedLabelColor = GalleryPalette.DarkAccent,
-                            labelColor = Color.White.copy(alpha = 0.85f),
-                        ),
-                    )
-                }
-            }
-
-            Column {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Scale", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.7f))
-                    Text("${spec.scalePercent}%", style = MaterialTheme.typography.labelMedium, color = Color.White)
-                }
-                Slider(
-                    value = spec.scalePercent.toFloat(),
-                    onValueChange = { spec = spec.copy(scalePercent = it.toInt()) },
-                    valueRange = 25f..100f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = GalleryPalette.DarkAccent,
-                        activeTrackColor = GalleryPalette.DarkAccent,
-                    ),
-                )
-            }
-
-            Text("Format", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.7f))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ExportFormat.entries.forEach { format ->
-                    FilterChip(
-                        selected = spec.format == format,
-                        onClick = { spec = spec.copy(format = format) },
-                        label = { Text(format.label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = GalleryPalette.DarkAccent.copy(alpha = 0.28f),
-                            selectedLabelColor = GalleryPalette.DarkAccent,
-                            labelColor = Color.White.copy(alpha = 0.85f),
-                        ),
-                    )
-                }
-            }
-
-            if (spec.format != ExportFormat.PNG) {
-                Column {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Quality", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.7f))
-                        Text("${spec.quality}%", style = MaterialTheme.typography.labelMedium, color = Color.White)
-                    }
-                    Slider(
-                        value = spec.quality.toFloat(),
-                        onValueChange = { spec = spec.copy(quality = it.toInt()) },
-                        valueRange = 40f..100f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = GalleryPalette.DarkAccent,
-                            activeTrackColor = GalleryPalette.DarkAccent,
-                        ),
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-            Button(
-                onClick = { onConfirm(spec) },
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = GalleryPalette.DarkAccent,
-                    contentColor = GalleryPalette.DarkOnAccent,
-                ),
+        androidx.compose.runtime.CompositionLocalProvider(LocalSurface provides RustGlassSurface.content(dark = true)) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp),
+                    .navigationBarsPadding()
+                    .padding(horizontal = 22.dp)
+                    .padding(bottom = 26.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text(confirmLabel, style = MaterialTheme.typography.labelLarge)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Resize before export", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                    Text(
+                        text = "$outW × $outH  •  ~${MediaStoreOps.formatBytes(estBytes)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = GalleryPalette.Blue,
+                    )
+                }
+
+                Text("Max dimension", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.62f))
+                RustGlassSegmented(
+                    labels = ExportSizePreset.entries.map { it.label },
+                    selectedIndex = ExportSizePreset.entries.indexOfFirst { it.maxEdgePx == spec.maxEdgePx }.coerceAtLeast(0),
+                    onSelect = { idx -> spec = spec.copy(maxEdgePx = ExportSizePreset.entries[idx].maxEdgePx, scalePercent = 100) },
+                )
+
+                Column {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Scale", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.62f))
+                        Text("${spec.scalePercent}%", style = MaterialTheme.typography.labelMedium, color = Color.White)
+                    }
+                    RustGlassSlider(
+                        value = spec.scalePercent.toFloat(),
+                        onValueChange = { spec = spec.copy(scalePercent = it.toInt()) },
+                        valueRange = 25f..100f,
+                        tint = GalleryPalette.Blue,
+                    )
+                }
+
+                Text("Format", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.62f))
+                RustGlassSegmented(
+                    labels = ExportFormat.entries.map { it.label },
+                    selectedIndex = spec.format.ordinal,
+                    onSelect = { idx -> spec = spec.copy(format = ExportFormat.entries[idx]) },
+                )
+
+                if (spec.format != ExportFormat.PNG) {
+                    Column {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Quality", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.62f))
+                            Text("${spec.quality}%", style = MaterialTheme.typography.labelMedium, color = Color.White)
+                        }
+                        RustGlassSlider(
+                            value = spec.quality.toFloat(),
+                            onValueChange = { spec = spec.copy(quality = it.toInt()) },
+                            valueRange = 40f..100f,
+                            tint = GalleryPalette.Blue,
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+                RustGlassButton(
+                    label = confirmLabel,
+                    kind = RustButtonKind.Prominent,
+                    size = RustButtonSize.Large,
+                    onClick = { onConfirm(spec) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }

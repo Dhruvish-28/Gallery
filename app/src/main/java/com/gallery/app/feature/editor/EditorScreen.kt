@@ -62,8 +62,12 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.gallery.app.core.designsystem.GalleryPalette
+import com.gallery.app.core.designsystem.LocalSurface
+import com.gallery.app.core.designsystem.RustGlassSurface
 import com.gallery.app.core.designsystem.viewerGlass
 import com.gallery.app.core.icons.GalleryIcons
+import com.gallery.app.core.ui.RustGlassSegmented
+import com.gallery.app.core.ui.RustGlassSlider
 import com.gallery.app.domain.model.MediaItem
 import kotlinx.coroutines.launch
 
@@ -390,35 +394,13 @@ fun EditorScreen(
                 }
             }
 
-            // Bottom tool tab switcher
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-            ) {
-                EditorTab.entries.forEach { tab ->
-                    val selected = activeTab == tab
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (selected) GalleryPalette.DarkAccent.copy(alpha = 0.22f) else Color.Transparent)
-                            .clickable { activeTab = tab }
-                            .padding(horizontal = 16.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.label,
-                            tint = if (selected) GalleryPalette.DarkAccent else Color.White.copy(alpha = 0.72f),
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = tab.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) GalleryPalette.DarkAccent else Color.White.copy(alpha = 0.72f),
-                        )
-                    }
-                }
+            // Bottom tool tab switcher (`Segmented` control matching rust-glass)
+            androidx.compose.runtime.CompositionLocalProvider(LocalSurface provides RustGlassSurface.glass(1f)) {
+                RustGlassSegmented(
+                    labels = EditorTab.entries.map { it.label },
+                    selectedIndex = activeTab.ordinal,
+                    onSelect = { idx -> activeTab = EditorTab.entries[idx] },
+                )
             }
         }
     }

@@ -84,12 +84,17 @@ import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import com.gallery.app.core.designsystem.CapsuleSquircle
 import com.gallery.app.core.designsystem.GalleryPalette
+import com.gallery.app.core.designsystem.GlassMaterial
+import com.gallery.app.core.designsystem.rustGlass
+import com.gallery.app.core.designsystem.squircle
 import com.gallery.app.core.designsystem.viewerGlass
 import com.gallery.app.core.icons.GalleryIcons
 import com.gallery.app.core.motion.GallerySprings
 import com.gallery.app.core.motion.LocalReducedMotion
 import com.gallery.app.core.motion.galleryScaleFeedback
+import com.gallery.app.core.ui.RustGlassSlider
 import com.gallery.app.data.mediastore.MediaDetails
 import com.gallery.app.data.mediastore.MediaStoreOps
 import com.gallery.app.domain.model.MediaItem
@@ -466,9 +471,9 @@ fun ViewerScreen(
         ModalBottomSheet(
             onDismissRequest = { showDetails = false },
             sheetState = sheetState,
-            containerColor = Color(0xEC1B1B20),
+            containerColor = GalleryPalette.DarkOpaqueSheet,
             contentColor = Color.White,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            shape = squircle(30.dp),
         ) {
             DetailsSheetContent(details = details)
         }
@@ -730,23 +735,23 @@ private fun VideoViewerPage(
                     color = Color.White,
                     modifier = Modifier.width(38.dp),
                 )
-                Slider(
-                    value = (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f),
-                    onValueChange = { frac ->
-                        isScrubbing = true
-                        positionMs = (frac * durationMs).toLong()
-                    },
-                    onValueChangeFinished = {
-                        player.seekTo(positionMs)
-                        isScrubbing = false
-                    },
-                    colors = SliderDefaults.colors(
-                        thumbColor = GalleryPalette.DarkAccent,
-                        activeTrackColor = GalleryPalette.DarkAccent,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.28f),
-                    ),
-                    modifier = Modifier.weight(1f),
-                )
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.gallery.app.core.designsystem.LocalSurface provides com.gallery.app.core.designsystem.RustGlassSurface.glass(1f),
+                ) {
+                    RustGlassSlider(
+                        value = (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f),
+                        onValueChange = { frac ->
+                            isScrubbing = true
+                            positionMs = (frac * durationMs).toLong()
+                        },
+                        onValueChangeFinished = {
+                            player.seekTo(positionMs)
+                            isScrubbing = false
+                        },
+                        tint = GalleryPalette.Blue,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 Text(
                     text = formatTimeMs(durationMs),
                     style = MaterialTheme.typography.labelSmall,
