@@ -561,11 +561,11 @@ fun RustGlassBackdrop(
                 )
             }
             RustGlassWallpaper.DEFAULT -> {
-                // Pure OLED black: zero gradient, zero glow
+                // Pure OLED black in dark mode; crisp neutral light surface in light mode
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Color.Black),
+                        .background(if (isDark) Color.Black else Color(0xFFF6F7F9)),
                 )
             }
         }

@@ -244,7 +244,7 @@ private fun PreviewStudioLight() {
 @Preview(name = "Collections_OLED_Black_Default", widthDp = 412, heightDp = 892)
 @Composable
 private fun PreviewCollectionsOledDefault() {
-    GalleryTheme(settings = RustGlassSettings(themeMode = ThemeMode.LIGHT, wallpaper = RustGlassWallpaper.DEFAULT)) {
+    GalleryTheme(settings = RustGlassSettings(themeMode = ThemeMode.DARK, wallpaper = RustGlassWallpaper.DEFAULT)) {
         Box(Modifier.fillMaxSize()) {
             RustGlassBackdrop()
             Column(Modifier.fillMaxSize()) {
@@ -253,7 +253,7 @@ private fun PreviewCollectionsOledDefault() {
                     itemCount = 0,
                     layoutMode = TimelineLayoutMode.GRID,
                     sortSpec = SortSpec(),
-                    themeMode = ThemeMode.LIGHT,
+                    themeMode = ThemeMode.DARK,
                     selectionMode = false,
                     selectedCount = 0,
                     showTimelineControls = false,

@@ -142,7 +142,7 @@ val LocalIsDarkTheme = staticCompositionLocalOf { false }
  * and titles blend seamlessly (pure #000000 on OLED Default).
  */
 fun wallpaperTopColor(wallpaper: RustGlassWallpaper, isDark: Boolean): Color = when (wallpaper) {
-    RustGlassWallpaper.DEFAULT -> Color.Black
+    RustGlassWallpaper.DEFAULT -> if (isDark) Color.Black else Color(0xFFF6F7F9)
     RustGlassWallpaper.AURORA -> if (isDark) Color(0xFF0A0D16) else Color(0xFFEDF2FA)
     RustGlassWallpaper.PETALS -> if (isDark) Color(0xFF17121E) else Color(0xFFFCF7F4)
     RustGlassWallpaper.DUNES -> if (isDark) Color(0xFF0E2133) else Color(0xFF9AC9F2)
@@ -226,15 +226,23 @@ fun GalleryTheme(
 ) {
     val effectiveMode = settings.themeMode
     val isOledDefault = settings.wallpaper == RustGlassWallpaper.DEFAULT
-    val darkTheme = isOledDefault || when (effectiveMode) {
+    val darkTheme = when (effectiveMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
     val baseScheme = if (darkTheme) GalleryDarkColorScheme else GalleryLightColorScheme
     val colorScheme = baseScheme.copy(
-        background = if (isOledDefault) Color.Black else baseScheme.background,
-        surfaceContainerLowest = if (isOledDefault) Color.Black else baseScheme.surfaceContainerLowest,
+        background = when {
+            isOledDefault && darkTheme -> Color.Black
+            isOledDefault && !darkTheme -> Color(0xFFF6F7F9)
+            else -> baseScheme.background
+        },
+        surfaceContainerLowest = when {
+            isOledDefault && darkTheme -> Color.Black
+            isOledDefault && !darkTheme -> Color.White
+            else -> baseScheme.surfaceContainerLowest
+        },
         primary = settings.accent,
         primaryContainer = settings.accent.copy(alpha = if (darkTheme) 0.24f else 0.14f),
         onPrimaryContainer = if (darkTheme) Color.White else settings.accent,
