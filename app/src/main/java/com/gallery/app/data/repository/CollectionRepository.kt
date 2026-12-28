@@ -24,7 +24,9 @@ import java.io.File
 sealed interface CollectionId {
     data object Favorites : CollectionId
     data object Videos : CollectionId
+    data object Camera : CollectionId
     data object Screenshots : CollectionId
+    data object WhatsApp : CollectionId
     data object Trash : CollectionId
     data class Folder(val bucketId: Long, val name: String) : CollectionId
     data class CustomAlbum(val albumId: Long, val name: String) : CollectionId
@@ -125,19 +127,7 @@ class CollectionRepository(
                 ),
             )
 
-            val folders = items
-                .groupBy { it.bucketId }
-                .entries
-                .map { (bucketId, list) ->
-                    val first = list.first()
-                    CollectionSummary(
-                        id = CollectionId.Folder(bucketId, first.bucketName),
-                        title = first.bucketName,
-                        count = list.size,
-                        coverUri = first.contentUri,
-                    )
-                }
-                .sortedByDescending { it.count }
+            val folders = CollectionRepository.buildPinnedAndOtherFolders(items)
 
             val refsByAlbum = crossRefs.groupBy({ it.albumId }, { it.mediaId })
                 .mapValues { (_, ids) -> ids.toSet() }
@@ -238,13 +228,113 @@ class CollectionRepository(
     }
 
     companion object {
+        private fun normalizedPath(item: MediaItem): String {
+            return item.relativePath.replace('\\', '/').lowercase().trim('/')
+        }
+
+        fun isCamera(item: MediaItem): Boolean {
+            val path = normalizedPath(item)
+            return path == "dcim/camera" ||
+                path.startsWith("dcim/camera/") ||
+                path.contains("/dcim/camera/") ||
+                path.endsWith("/dcim/camera") ||
+                (path.isEmpty() && item.bucketName.equals("Camera", ignoreCase = true))
+        }
+
         fun isScreenshot(item: MediaItem): Boolean {
+            val path = normalizedPath(item)
             val bucket = item.bucketName.lowercase()
-            val path = item.relativePath.lowercase()
             val name = item.displayName.lowercase()
-            return bucket.contains("screenshot") ||
+            return path.contains("screenshots") ||
                 path.contains("screenshot") ||
+                bucket.contains("screenshot") ||
                 name.startsWith("screenshot")
+        }
+
+        /**
+         * Matches WhatsApp Images and WhatsApp Video by folder path (including Android 11+
+         * scoped `Android/media/com.whatsapp/WhatsApp/Media/...` paths).
+         */
+        fun isWhatsApp(item: MediaItem): Boolean {
+            val path = normalizedPath(item)
+            return path.contains("whatsapp/media/whatsapp images") ||
+                path.contains("whatsapp/media/whatsapp video") ||
+                path.contains("whatsapp images") ||
+                path.contains("whatsapp video") ||
+                (path.isEmpty() && (
+                    item.bucketName.equals("WhatsApp Images", ignoreCase = true) ||
+                        item.bucketName.equals("WhatsApp Video", ignoreCase = true)
+                    ))
+        }
+
+        /**
+         * Pins Camera, Screenshots, and WhatsApp (combining Images + Video) in exact order,
+         * hides any empty pinned album, and keeps all remaining folders sorted by count descending.
+         */
+        fun buildPinnedAndOtherFolders(items: List<MediaItem>): List<CollectionSummary> {
+            if (items.isEmpty()) return emptyList()
+            val camera = ArrayList<MediaItem>()
+            val screenshots = ArrayList<MediaItem>()
+            val whatsapp = ArrayList<MediaItem>()
+            val others = ArrayList<MediaItem>()
+
+            for (item in items) {
+                when {
+                    isCamera(item) -> camera.add(item)
+                    isScreenshot(item) -> screenshots.add(item)
+                    isWhatsApp(item) -> whatsapp.add(item)
+                    else -> others.add(item)
+                }
+            }
+
+            val result = ArrayList<CollectionSummary>()
+            if (camera.isNotEmpty()) {
+                result.add(
+                    CollectionSummary(
+                        id = CollectionId.Camera,
+                        title = "Camera",
+                        count = camera.size,
+                        coverUri = camera.first().contentUri,
+                    ),
+                )
+            }
+            if (screenshots.isNotEmpty()) {
+                result.add(
+                    CollectionSummary(
+                        id = CollectionId.Screenshots,
+                        title = "Screenshots",
+                        count = screenshots.size,
+                        coverUri = screenshots.first().contentUri,
+                    ),
+                )
+            }
+            if (whatsapp.isNotEmpty()) {
+                result.add(
+                    CollectionSummary(
+                        id = CollectionId.WhatsApp,
+                        title = "WhatsApp",
+                        count = whatsapp.size,
+                        coverUri = whatsapp.first().contentUri,
+                    ),
+                )
+            }
+
+            val otherSummaries = others
+                .groupBy { it.bucketId }
+                .entries
+                .map { (bucketId, list) ->
+                    val first = list.first()
+                    CollectionSummary(
+                        id = CollectionId.Folder(bucketId, first.bucketName),
+                        title = first.bucketName,
+                        count = list.size,
+                        coverUri = first.contentUri,
+                    )
+                }
+                .sortedByDescending { it.count }
+
+            result.addAll(otherSummaries)
+            return result
         }
     }
 }

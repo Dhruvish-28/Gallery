@@ -548,7 +548,9 @@ private fun GalleryRoot(
                                     when (val cid = currentCol.id) {
                                         CollectionId.Favorites -> uiState.sortedItems.filter { it.isFavorite }
                                         CollectionId.Videos -> uiState.sortedItems.filter { it.isVideo }
+                                        CollectionId.Camera -> uiState.sortedItems.filter { CollectionRepository.isCamera(it) }
                                         CollectionId.Screenshots -> uiState.sortedItems.filter { CollectionRepository.isScreenshot(it) }
+                                        CollectionId.WhatsApp -> uiState.sortedItems.filter { CollectionRepository.isWhatsApp(it) }
                                         is CollectionId.Folder -> uiState.sortedItems.filter { it.bucketId == cid.bucketId }
                                         is CollectionId.CustomAlbum -> {
                                             val ids = collectionsSnapshot.albumMediaMap[cid.albumId].orEmpty()
