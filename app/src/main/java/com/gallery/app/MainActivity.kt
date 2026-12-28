@@ -832,47 +832,50 @@ private fun GalleryRoot(
             )
         }
 
-        // Floating rust-glass TabBar with draggable selection blob + detached search circle
+        // Keep FloatingDock mounted and fade/translate via graphicsLayer so opening/closing the
+        // Viewer triggers ZERO layout pass on the bottom bar or photo grid!
         val showDock = !uiState.isSelectionMode &&
             activeCollection == null &&
             viewerState == null &&
             editingItem == null &&
             !searchOpen
-        if (showDock) {
-            FloatingDock(
-                selected = activeDestination,
-                visible = dockVisible,
-                onSelect = { dest ->
-                    activeDestination = dest
-                    activeCollection = null
-                    dockVisible = true
-                    val targetPage = when (dest) {
-                        GalleryDestination.TIMELINE -> 0
-                        GalleryDestination.COLLECTIONS -> 1
-                        GalleryDestination.STUDIO -> 2
+        FloatingDock(
+            selected = activeDestination,
+            visible = dockVisible,
+            onSelect = { dest ->
+                if (!showDock) return@FloatingDock
+                activeDestination = dest
+                activeCollection = null
+                dockVisible = true
+                val targetPage = when (dest) {
+                    GalleryDestination.TIMELINE -> 0
+                    GalleryDestination.COLLECTIONS -> 1
+                    GalleryDestination.STUDIO -> 2
+                }
+                scope.launch {
+                    if (reducedMotion) {
+                        pagerState.scrollToPage(targetPage)
+                    } else {
+                        pagerState.animateScrollToPage(
+                            page = targetPage,
+                            animationSpec = RustTuning.SMOOTH.spec(),
+                        )
                     }
-                    scope.launch {
-                        if (reducedMotion) {
-                            pagerState.scrollToPage(targetPage)
-                        } else {
-                            pagerState.animateScrollToPage(
-                                page = targetPage,
-                                animationSpec = RustTuning.SMOOTH.spec(),
-                            )
-                        }
-                    }
+                }
+            },
+            pagerPositionProvider = {
+                (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 2f)
+            },
+            onSearchClick = { if (showDock) searchOpen = true },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp)
+                .graphicsLayer {
+                    alpha = if (showDock) 1f else 0f
+                    translationY = if (showDock) 0f else 96.dp.toPx()
                 },
-                pagerPositionProvider = {
-                    (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 2f)
-                },
-                onSearchClick = { searchOpen = true },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 16.dp)
-                    .graphicsLayer(),
-            )
-        }
+        )
 
         // 5-second floating Undo capsule after one-tap move to Trash
         if (undoTrashItems.isNotEmpty()) {
@@ -926,7 +929,16 @@ private fun GalleryRoot(
             )
         }
 
-        // Shared-element Viewer overlay
+        // Shared-element Viewer overlay (uses cached thumbnail key & defers full-res decode until settled)
+        val density = LocalDensity.current
+        val configuration = LocalConfiguration.current
+        val viewerThumbPx = remember(uiState.columnCount, configuration.screenWidthDp) {
+            val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
+            val gapPx = with(density) { 2.dp.toPx() }
+            ((screenWidthPx - gapPx * (uiState.columnCount - 1)) / uiState.columnCount)
+                .toInt()
+                .coerceIn(96, 512)
+        }
         viewerState?.let { vs ->
             ViewerScreen(
                 items = vs.items,
@@ -940,6 +952,7 @@ private fun GalleryRoot(
                 onShare = { item -> shareMediaItems(context, listOf(item)) },
                 onDelete = { item -> requestTrash(listOf(item)) },
                 onEdit = { item -> editingItem = item },
+                thumbnailPxHint = viewerThumbPx,
             )
         }
 

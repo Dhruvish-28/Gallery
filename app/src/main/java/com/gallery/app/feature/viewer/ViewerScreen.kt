@@ -84,7 +84,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import coil3.request.allowHardware
 import coil3.request.crossfade
+import coil3.size.Size
 import com.gallery.app.core.designsystem.CapsuleSquircle
 import com.gallery.app.core.designsystem.GalleryPalette
 import com.gallery.app.core.designsystem.GlassMaterial
@@ -118,6 +120,7 @@ fun ViewerScreen(
     onShare: (MediaItem) -> Unit,
     onDelete: (MediaItem) -> Unit,
     onEdit: (MediaItem) -> Unit,
+    thumbnailPxHint: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     if (items.isEmpty()) {
@@ -144,6 +147,7 @@ fun ViewerScreen(
     val dragOffsetX = remember { Animatable(0f) }
     val dragOffsetY = remember { Animatable(0f) }
     var backGestureProgress by remember { mutableFloatStateOf(0f) }
+    var openAnimationSettled by remember { mutableStateOf(reducedMotion) }
 
     val currentIndex = pagerState.currentPage.coerceIn(0, items.lastIndex)
     val currentItem = items[currentIndex]
@@ -162,6 +166,7 @@ fun ViewerScreen(
                 targetValue = 1f,
                 animationSpec = GallerySprings.sharedBounds(),
             )
+            openAnimationSettled = true
         }
     }
 
@@ -258,15 +263,13 @@ fun ViewerScreen(
                     val totalScale = morphScale * dragScale * backScale
                     val tx = lerp(sourceCenterOffset.x, 0f, openFactor) + dragOffsetX.value
                     val ty = lerp(sourceCenterOffset.y, 0f, openFactor) + dragOffsetY.value
-                    val cornerPx = ((1f - openFactor) * 18f + dragFraction * 24f + backGestureProgress * 24f).dp.toPx()
 
+                    // Animate strictly with GPU scale/translation — no per-frame dynamic corner clip!
                     scaleX = totalScale
                     scaleY = totalScale
                     translationX = tx
                     translationY = ty
                     transformOrigin = TransformOrigin.Center
-                    shape = RoundedCornerShape(cornerPx)
-                    clip = cornerPx > 0.5f
                 }
                 .pointerInput(currentZoom, isDismissing) {
                     if (isDismissing) return@pointerInput
@@ -350,6 +353,8 @@ fun ViewerScreen(
                     ZoomablePhotoPage(
                         item = pageItem,
                         isActive = isSettledActive,
+                        allowFullResDecode = openAnimationSettled,
+                        thumbnailPxHint = thumbnailPxHint,
                         onZoomChanged = { z -> if (page == currentIndex) currentZoom = z },
                         onTap = { chromeVisible = !chromeVisible },
                     )
@@ -496,6 +501,8 @@ fun ViewerScreen(
 private fun ZoomablePhotoPage(
     item: MediaItem,
     isActive: Boolean,
+    allowFullResDecode: Boolean,
+    thumbnailPxHint: Int,
     onZoomChanged: (Float) -> Unit,
     onTap: () -> Unit,
 ) {
@@ -521,9 +528,24 @@ private fun ZoomablePhotoPage(
         onZoomChanged(scale.value)
     }
 
-    val imageRequest = remember(item.contentUri) {
+    val placeholderKey = remember(item.id, thumbnailPxHint) {
+        if (thumbnailPxHint > 0) "thumb_${item.id}_$thumbnailPxHint" else null
+    }
+    // During open spring animation, draw only the cached thumbnail bitmap at 0ms.
+    // Full-resolution decode starts only AFTER the spring animation settles!
+    val imageRequest = remember(item.id, item.contentUri, allowFullResDecode, placeholderKey, thumbnailPxHint) {
         ImageRequest.Builder(context)
             .data(item.contentUri)
+            .apply {
+                if (placeholderKey != null) {
+                    placeholderMemoryCacheKey(placeholderKey)
+                }
+                if (!allowFullResDecode && thumbnailPxHint > 0) {
+                    size(Size(thumbnailPxHint, thumbnailPxHint))
+                    memoryCacheKey(placeholderKey)
+                }
+            }
+            .allowHardware(true)
             .crossfade(false)
             .build()
     }
