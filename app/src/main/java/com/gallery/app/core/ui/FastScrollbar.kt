@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,16 +30,20 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.gallery.app.core.designsystem.liquidGlass
-import com.gallery.app.core.designsystem.rememberIsDarkTheme
+import com.gallery.app.core.designsystem.CapsuleSquircle
+import com.gallery.app.core.designsystem.GlassMaterial
+import com.gallery.app.core.designsystem.LocalIsDarkTheme
+import com.gallery.app.core.designsystem.LocalRustGlassSettings
+import com.gallery.app.core.designsystem.RustGlassSurface
+import com.gallery.app.core.designsystem.rustGlass
 import com.gallery.app.core.motion.GallerySprings
 import com.gallery.app.core.motion.LocalReducedMotion
+import com.gallery.app.core.motion.RustTuning
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /**
- * Right-edge liquid-glass fast scrollbar designed for 10,000+ item timelines.
- * Shows a floating amber-tinted liquid-glass date pill while scrubbing.
+ * Right-edge fast scrollbar styled with rust-glass `REGULAR` capsules and `LENS` active thumb.
  */
 @Composable
 fun FastScrollbar(
@@ -56,7 +59,9 @@ fun FastScrollbar(
     val reducedMotion = LocalReducedMotion.current
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val isDark = rememberIsDarkTheme()
+    val isDark = LocalIsDarkTheme.current
+    val settings = LocalRustGlassSettings.current
+    val surface = RustGlassSurface.glass(if (isDark) 1f else 0f)
 
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(scrollFraction) }
@@ -75,17 +80,17 @@ fun FastScrollbar(
     val effectiveFraction = (if (isDragging) dragFraction else scrollFraction).coerceIn(0f, 1f)
     val thumbAlpha by animateFloatAsState(
         targetValue = if (keepVisible) 1f else 0f,
-        animationSpec = GallerySprings.resolve(reducedMotion, GallerySprings.standard()),
+        animationSpec = GallerySprings.resolve(reducedMotion, RustTuning.SNAP.spec()),
         label = "scrollbar_alpha",
     )
     val pillScale by animateFloatAsState(
         targetValue = if (isDragging) 1f else 0.85f,
-        animationSpec = GallerySprings.resolve(reducedMotion, GallerySprings.checkmarkPop()),
+        animationSpec = GallerySprings.resolve(reducedMotion, RustTuning.BOUNCY.spec()),
         label = "scrollbar_pill_scale",
     )
     val pillAlpha by animateFloatAsState(
         targetValue = if (isDragging) 1f else 0f,
-        animationSpec = GallerySprings.resolve(reducedMotion, GallerySprings.standard()),
+        animationSpec = GallerySprings.resolve(reducedMotion, RustTuning.SNAP.spec()),
         label = "scrollbar_pill_alpha",
     )
 
@@ -148,21 +153,20 @@ fun FastScrollbar(
                             scaleX = pillScale
                             scaleY = pillScale
                         }
-                        .liquidGlass(
-                            shape = RoundedCornerShape(16.dp),
+                        .rustGlass(
+                            shape = CapsuleSquircle,
+                            material = GlassMaterial.THICK,
                             isDark = isDark,
-                            amberTinted = true,
-                            strong = true,
-                            elevation = 8.dp,
+                            elevationOverride = 10.dp,
                         ),
                 ) {
                     Text(
                         text = currentLabel,
                         style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = surface.textColor,
                         maxLines = 1,
                         softWrap = false,
-                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                     )
                 }
             }
@@ -175,12 +179,11 @@ fun FastScrollbar(
                     .width(if (isDragging) 24.dp else 18.dp)
                     .height(thumbHeightDp)
                     .graphicsLayer { alpha = thumbAlpha }
-                    .liquidGlass(
-                        shape = CircleShape,
+                    .rustGlass(
+                        shape = CapsuleSquircle,
+                        material = if (isDragging) GlassMaterial.LENS else GlassMaterial.REGULAR,
                         isDark = isDark,
-                        amberTinted = isDragging,
-                        strong = true,
-                        elevation = 6.dp,
+                        elevationOverride = 6.dp,
                     ),
                 contentAlignment = Alignment.Center,
             ) {
@@ -189,13 +192,7 @@ fun FastScrollbar(
                         .width(3.dp)
                         .height(16.dp)
                         .clip(CircleShape)
-                        .background(
-                            if (isDragging) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                            },
-                        ),
+                        .background(if (isDragging) settings.accent else surface.secondaryColor),
                 )
             }
         }

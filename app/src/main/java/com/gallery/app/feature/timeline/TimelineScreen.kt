@@ -79,14 +79,22 @@ import coil3.request.allowRgb565
 import coil3.request.crossfade
 import coil3.size.Precision
 import coil3.size.Size
+import com.gallery.app.core.designsystem.CapsuleSquircle
 import com.gallery.app.core.designsystem.GalleryPalette
-import com.gallery.app.core.designsystem.liquidGlass
-import com.gallery.app.core.designsystem.rememberIsDarkTheme
+import com.gallery.app.core.designsystem.GlassMaterial
+import com.gallery.app.core.designsystem.LocalIsDarkTheme
+import com.gallery.app.core.designsystem.LocalSurface
+import com.gallery.app.core.designsystem.RustGlassSurface
+import com.gallery.app.core.designsystem.rustGlass
+import com.gallery.app.core.designsystem.squircle
 import com.gallery.app.core.icons.GalleryIcons
 import com.gallery.app.core.motion.GallerySprings
 import com.gallery.app.core.motion.LocalReducedMotion
 import com.gallery.app.core.motion.galleryPressScale
 import com.gallery.app.core.ui.FastScrollbar
+import com.gallery.app.core.ui.RustButtonKind
+import com.gallery.app.core.ui.RustButtonSize
+import com.gallery.app.core.ui.RustGlassButton
 import com.gallery.app.domain.model.MediaAccessState
 import com.gallery.app.domain.model.MediaItem
 import com.gallery.app.domain.model.TimelineColumns
@@ -727,26 +735,28 @@ private fun MediaGridTile(
 private fun PartialAccessBanner(
     onManageAccess: () -> Unit,
 ) {
-    val isDark = rememberIsDarkTheme()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .liquidGlass(RoundedCornerShape(16.dp), isDark = isDark, amberTinted = true, elevation = 6.dp)
-            .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = "Showing selected photos & videos",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.weight(1f),
-        )
-        TextButton(onClick = onManageAccess) {
+    val isDark = LocalIsDarkTheme.current
+    val glassSurface = RustGlassSurface.glass(if (isDark) 1f else 0f)
+    androidx.compose.runtime.CompositionLocalProvider(LocalSurface provides glassSurface) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .rustGlass(CapsuleSquircle, GlassMaterial.REGULAR, isDark = isDark)
+                .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
-                text = "Manage",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+                text = "Showing selected photos & videos",
+                style = MaterialTheme.typography.labelMedium,
+                color = glassSurface.textColor,
+                modifier = Modifier.weight(1f),
+            )
+            RustGlassButton(
+                label = "Manage",
+                kind = RustButtonKind.Plain,
+                size = RustButtonSize.Small,
+                onClick = onManageAccess,
             )
         }
     }
@@ -757,55 +767,58 @@ private fun PermissionOnboardingView(
     onRequestPermissions: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isDark = LocalIsDarkTheme.current
+    val glassSurface = RustGlassSurface.glass(if (isDark) 1f else 0f)
     Box(
         modifier = modifier
             .fillMaxSize()
             .navigationBarsPadding()
-            .padding(horizontal = 32.dp),
+            .padding(horizontal = 24.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Surface(
-                modifier = Modifier.size(72.dp),
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
+        // rust-glass `Panel` (corner = 28dp, THICK material)
+        androidx.compose.runtime.CompositionLocalProvider(LocalSurface provides glassSurface) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .rustGlass(squircle(28.dp), GlassMaterial.THICK, isDark = isDark, elevationOverride = 18.dp)
+                    .padding(horizontal = 26.dp, vertical = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(squircle(18.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(
                         imageVector = GalleryIcons.Timeline,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(34.dp),
+                        modifier = Modifier.size(30.dp),
                     )
                 }
-            }
-            Spacer(modifier = Modifier.height(22.dp))
-            Text(
-                text = "Your library, on device",
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = "Gallery reads your photos and videos locally with zero uploads or tracking. Allow access to build your timeline.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(28.dp))
-            Button(
-                onClick = onRequestPermissions,
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ),
-                contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
-            ) {
+                Spacer(modifier = Modifier.height(20.dp))
                 Text(
-                    text = "Allow access",
-                    style = MaterialTheme.typography.labelLarge,
+                    text = "Your library, on device",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = glassSurface.textColor,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Gallery reads your photos and videos locally with zero uploads or tracking. Allow access to build your timeline.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = glassSurface.secondaryColor,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(modifier = Modifier.height(24.dp))
+                RustGlassButton(
+                    label = "Allow access",
+                    kind = RustButtonKind.Prominent,
+                    size = RustButtonSize.Large,
+                    onClick = onRequestPermissions,
                 )
             }
         }

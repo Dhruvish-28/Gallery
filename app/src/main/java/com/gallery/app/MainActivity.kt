@@ -77,13 +77,17 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.gallery.app.core.designsystem.GalleryTheme
+import com.gallery.app.core.designsystem.LocalIsDarkTheme
+import com.gallery.app.core.designsystem.RustGlassBackdrop
+import com.gallery.app.core.designsystem.RustGlassSettings
 import com.gallery.app.core.designsystem.liquidGlass
 import com.gallery.app.core.designsystem.rememberIsDarkTheme
-import com.gallery.app.core.designsystem.synthexAtmosphereBackdrop
 import com.gallery.app.core.icons.GalleryIcons
 import com.gallery.app.core.motion.GallerySprings
 import com.gallery.app.core.motion.LocalReducedMotion
 import com.gallery.app.core.ui.FloatingDock
+import com.gallery.app.core.ui.GlassSettingsSheet
+import com.gallery.app.core.ui.RustGlassToast
 import com.gallery.app.core.ui.TimelineTopHeader
 import com.gallery.app.data.db.RecentSearchEntity
 import com.gallery.app.data.mediastore.MediaPermissions
@@ -116,20 +120,22 @@ class MainActivity : ComponentActivity() {
         val viewModelFactory = TimelineViewModel.Factory(app.mediaRepository)
 
         setContent {
-            var themeMode by remember { mutableStateOf(ThemeMode.SYSTEM) }
+            var glassSettings by remember { mutableStateOf(RustGlassSettings()) }
 
-            GalleryTheme(themeMode = themeMode) {
+            GalleryTheme(settings = glassSettings) {
                 val timelineViewModel: TimelineViewModel = viewModel(factory = viewModelFactory)
                 GalleryRoot(
                     app = app,
                     timelineViewModel = timelineViewModel,
-                    themeMode = themeMode,
+                    glassSettings = glassSettings,
+                    onGlassSettingsChange = { glassSettings = it },
                     onCycleTheme = {
-                        themeMode = when (themeMode) {
+                        val next = when (glassSettings.themeMode) {
                             ThemeMode.SYSTEM -> ThemeMode.LIGHT
                             ThemeMode.LIGHT -> ThemeMode.DARK
                             ThemeMode.DARK -> ThemeMode.SYSTEM
                         }
+                        glassSettings = glassSettings.copy(themeMode = next)
                     },
                 )
             }
@@ -169,9 +175,12 @@ private data class ActiveViewerState(
 private fun GalleryRoot(
     app: GalleryApp,
     timelineViewModel: TimelineViewModel,
-    themeMode: ThemeMode,
+    glassSettings: RustGlassSettings,
+    onGlassSettingsChange: (RustGlassSettings) -> Unit,
     onCycleTheme: () -> Unit,
 ) {
+    val themeMode = glassSettings.themeMode
+    var showSettingsSheet by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val reducedMotion = LocalReducedMotion.current
@@ -320,13 +329,14 @@ private fun GalleryRoot(
         editingItem == null &&
         !searchOpen
 
-    val isDarkTheme = rememberIsDarkTheme()
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .synthexAtmosphereBackdrop(isDark = isDarkTheme)
             .nestedScroll(dockScrollConnection),
     ) {
+        // Rich procedural wallpaper behind all glass layers (Petals / Dunes / Aurora / Ribbons)
+        RustGlassBackdrop()
+
         Column(modifier = Modifier.fillMaxSize()) {
             TimelineTopHeader(
                 title = when {
@@ -363,6 +373,7 @@ private fun GalleryRoot(
                 onDeleteSelected = {
                     requestTrash(timelineViewModel.getSelectedItems())
                 },
+                onOpenSettings = { showSettingsSheet = true },
             )
 
             AnimatedContent(
@@ -481,28 +492,47 @@ private fun GalleryRoot(
             )
         }
 
-        // Floating liquid-glass bottom dock
-        FloatingDock(
-            selected = activeDestination,
-            visible = effectiveDockVisible,
-            onSelect = { dest ->
-                activeDestination = dest
-                activeCollection = null
-                dockVisible = true
+        // Floating rust-glass TabBar with draggable selection blob + detached search circle
+        val showDock = !uiState.isSelectionMode &&
+            activeCollection == null &&
+            viewerState == null &&
+            editingItem == null &&
+            !searchOpen
+        if (showDock) {
+            FloatingDock(
+                selected = activeDestination,
+                visible = dockVisible,
+                onSelect = { dest ->
+                    activeDestination = dest
+                    activeCollection = null
+                    dockVisible = true
+                },
+                onSearchClick = { searchOpen = true },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp),
+            )
+        }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            snackbar = { data ->
+                RustGlassToast(message = data.visuals.message)
             },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 16.dp),
+                .padding(bottom = if (effectiveDockVisible) 90.dp else 18.dp, start = 16.dp, end = 16.dp),
         )
 
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = if (effectiveDockVisible) 88.dp else 18.dp, start = 16.dp, end = 16.dp),
-        )
+        if (showSettingsSheet) {
+            GlassSettingsSheet(
+                settings = glassSettings,
+                onSettingsChange = onGlassSettingsChange,
+                onDismiss = { showSettingsSheet = false },
+            )
+        }
 
         // Full-screen Search overlay
         if (searchOpen) {

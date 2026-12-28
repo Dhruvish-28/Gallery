@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -20,14 +21,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,19 +39,35 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.gallery.app.core.designsystem.liquidGlass
-import com.gallery.app.core.designsystem.rememberIsDarkTheme
+import androidx.compose.ui.unit.sp
+import com.gallery.app.core.designsystem.CapsuleSquircle
+import com.gallery.app.core.designsystem.GlassMaterial
+import com.gallery.app.core.designsystem.LocalIsDarkTheme
+import com.gallery.app.core.designsystem.LocalRustGlassSettings
+import com.gallery.app.core.designsystem.LocalSurface
+import com.gallery.app.core.designsystem.RustGlassSurface
+import com.gallery.app.core.designsystem.rustGlass
+import com.gallery.app.core.designsystem.squircle
 import com.gallery.app.core.icons.GalleryIcons
 import com.gallery.app.core.motion.GallerySprings
 import com.gallery.app.core.motion.LocalReducedMotion
 import com.gallery.app.core.motion.galleryScaleFeedback
+import com.gallery.app.core.motion.rememberPressGlowState
+import com.gallery.app.core.motion.trackPressGlow
 import com.gallery.app.domain.model.MediaSortField
 import com.gallery.app.domain.model.SortDirection
 import com.gallery.app.domain.model.SortSpec
 import com.gallery.app.domain.model.ThemeMode
 import com.gallery.app.domain.model.TimelineLayoutMode
 
+/**
+ * Exact rust-glass `NavigationBar` + `group(...)` (widgets/bars.rs):
+ * - Bar button height `44dp`, margin `16dp`
+ * - Grouped trailing capsule on one piece of `REGULAR` glass
+ * - Sort menu styled with `THICK` glass, `36dp` rows, `14dp` hover pills
+ */
 @Composable
 fun TimelineTopHeader(
     title: String,
@@ -72,17 +88,20 @@ fun TimelineTopHeader(
     onShareSelected: () -> Unit,
     onAddSelectedToAlbum: (() -> Unit)? = null,
     onDeleteSelected: (() -> Unit)? = null,
+    onOpenSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val reducedMotion = LocalReducedMotion.current
-    val isDark = rememberIsDarkTheme()
+    val isDark = LocalIsDarkTheme.current
+    val settings = LocalRustGlassSettings.current
+    val glassSurface = RustGlassSurface.glass(if (isDark) 1f else 0f)
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         AnimatedContent(
             targetState = selectionMode,
@@ -91,222 +110,233 @@ fun TimelineTopHeader(
                     fadeIn(GallerySprings.resolve(true, GallerySprings.standard())) togetherWith
                         fadeOut(GallerySprings.resolve(true, GallerySprings.standard()))
                 } else {
-                    (fadeIn(GallerySprings.standard()) + scaleIn(initialScale = 0.96f, animationSpec = GallerySprings.standard())) togetherWith
-                        (fadeOut(GallerySprings.standard()) + scaleOut(targetScale = 0.96f, animationSpec = GallerySprings.standard()))
+                    (fadeIn(GallerySprings.standard()) + scaleIn(initialScale = 0.94f, animationSpec = GallerySprings.standard())) togetherWith
+                        (fadeOut(GallerySprings.standard()) + scaleOut(targetScale = 0.94f, animationSpec = GallerySprings.standard()))
                 }
             },
             label = "top_header_mode",
         ) { inSelection ->
             if (inSelection) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp)
-                        .liquidGlass(
-                            shape = CircleShape,
-                            isDark = isDark,
-                            amberTinted = true,
-                            strong = true,
-                            elevation = 8.dp,
-                        )
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    HeaderIconButton(
-                        icon = GalleryIcons.Close,
-                        contentDescription = "Clear selection",
-                        onClick = onClearSelection,
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "$selectedCount selected",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.weight(1f),
-                    )
-                    HeaderIconButton(
-                        icon = GalleryIcons.SelectAll,
-                        contentDescription = "Select all",
-                        onClick = onSelectAll,
-                    )
-                    if (onAddSelectedToAlbum != null) {
+                CompositionLocalProvider(LocalSurface provides glassSurface) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp) // TOOL_ITEM = 48
+                            .rustGlass(
+                                shape = CapsuleSquircle,
+                                material = GlassMaterial.REGULAR,
+                                isDark = isDark,
+                                elevationOverride = 10.dp,
+                            )
+                            .padding(horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         HeaderIconButton(
-                            icon = GalleryIcons.Add,
-                            contentDescription = "Add to album",
-                            onClick = onAddSelectedToAlbum,
+                            icon = GalleryIcons.Close,
+                            contentDescription = "Clear selection",
+                            tint = glassSurface.textColor,
+                            onClick = onClearSelection,
                         )
-                    }
-                    HeaderIconButton(
-                        icon = GalleryIcons.Share,
-                        contentDescription = "Share selected",
-                        tint = MaterialTheme.colorScheme.primary,
-                        onClick = onShareSelected,
-                    )
-                    if (onDeleteSelected != null) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "$selectedCount selected",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = glassSurface.textColor,
+                            modifier = Modifier.weight(1f),
+                        )
                         HeaderIconButton(
-                            icon = GalleryIcons.Delete,
-                            contentDescription = "Move to trash",
-                            tint = MaterialTheme.colorScheme.error,
-                            onClick = onDeleteSelected,
+                            icon = GalleryIcons.SelectAll,
+                            contentDescription = "Select all",
+                            tint = glassSurface.textColor,
+                            onClick = onSelectAll,
                         )
+                        if (onAddSelectedToAlbum != null) {
+                            HeaderIconButton(
+                                icon = GalleryIcons.Add,
+                                contentDescription = "Add to album",
+                                tint = glassSurface.textColor,
+                                onClick = onAddSelectedToAlbum,
+                            )
+                        }
+                        HeaderIconButton(
+                            icon = GalleryIcons.Share,
+                            contentDescription = "Share selected",
+                            tint = settings.accent,
+                            onClick = onShareSelected,
+                        )
+                        if (onDeleteSelected != null) {
+                            HeaderIconButton(
+                                icon = GalleryIcons.Delete,
+                                contentDescription = "Move to trash",
+                                tint = MaterialTheme.colorScheme.error,
+                                onClick = onDeleteSelected,
+                            )
+                        }
                     }
                 }
             } else {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp),
+                        .height(48.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(start = 6.dp),
-                    ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = title,
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onBackground,
+                            style = MaterialTheme.typography.displaySmall.copy(fontSize = 30.sp, lineHeight = 32.sp),
+                            color = LocalSurface.current.textColor,
                         )
                         if (itemCount > 0) {
                             Text(
                                 text = "$itemCount items",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = LocalSurface.current.secondaryColor,
                             )
                         }
                     }
 
-                    // Liquid glass action pill cluster
-                    Row(
-                        modifier = Modifier
-                            .height(44.dp)
-                            .liquidGlass(
-                                shape = CircleShape,
-                                isDark = isDark,
-                                elevation = 8.dp,
-                                borderWidth = 1.dp,
-                            )
-                            .padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(0.dp),
-                    ) {
-                        HeaderIconButton(
-                            icon = GalleryIcons.Search,
-                            contentDescription = "Search",
-                            onClick = onSearchClick,
-                        )
-                        if (showTimelineControls) {
-                            HeaderIconButton(
-                                icon = if (layoutMode == TimelineLayoutMode.GRID) {
-                                    GalleryIcons.MosaicLayout
-                                } else {
-                                    GalleryIcons.GridLayout
-                                },
-                                contentDescription = if (layoutMode == TimelineLayoutMode.GRID) {
-                                    "Switch to mosaic layout"
-                                } else {
-                                    "Switch to grid layout"
-                                },
-                                onClick = onToggleLayout,
-                            )
-                            Box {
-                                HeaderIconButton(
-                                    icon = GalleryIcons.Sort,
-                                    contentDescription = "Sort media",
-                                    tint = if (sortSpec.field != MediaSortField.DATE_TAKEN || sortSpec.direction != SortDirection.DESC) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                    onClick = { sortMenuExpanded = true },
+                    // Grouped trailing items on one piece of `REGULAR` glass (`NAV_ITEM = 44dp`)
+                    val groupGlow = rememberPressGlowState()
+                    CompositionLocalProvider(LocalSurface provides glassSurface) {
+                        Row(
+                            modifier = Modifier
+                                .height(44.dp)
+                                .trackPressGlow(groupGlow)
+                                .rustGlass(
+                                    shape = CapsuleSquircle,
+                                    material = GlassMaterial.REGULAR,
+                                    isDark = isDark,
+                                    pressGlow = groupGlow,
+                                    elevationOverride = 8.dp,
                                 )
-                                DropdownMenu(
-                                    expanded = sortMenuExpanded,
-                                    onDismissRequest = { sortMenuExpanded = false },
-                                    shape = RoundedCornerShape(18.dp),
-                                    containerColor = MaterialTheme.colorScheme.surface,
-                                ) {
-                                    MediaSortField.entries.forEach { field ->
-                                        val active = sortSpec.field == field
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = field.label,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = if (active) {
-                                                        MaterialTheme.colorScheme.primary
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurface
+                                .padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (showTimelineControls) {
+                                HeaderIconButton(
+                                    icon = if (layoutMode == TimelineLayoutMode.GRID) {
+                                        GalleryIcons.MosaicLayout
+                                    } else {
+                                        GalleryIcons.GridLayout
+                                    },
+                                    contentDescription = if (layoutMode == TimelineLayoutMode.GRID) {
+                                        "Switch to mosaic layout"
+                                    } else {
+                                        "Switch to grid layout"
+                                    },
+                                    tint = glassSurface.textColor,
+                                    onClick = onToggleLayout,
+                                )
+                                Box {
+                                    val isCustomSort = sortSpec.field != MediaSortField.DATE_TAKEN || sortSpec.direction != SortDirection.DESC
+                                    HeaderIconButton(
+                                        icon = GalleryIcons.Sort,
+                                        contentDescription = "Sort media",
+                                        tint = if (isCustomSort) settings.accent else glassSurface.textColor,
+                                        onClick = { sortMenuExpanded = true },
+                                    )
+                                    DropdownMenu(
+                                        expanded = sortMenuExpanded,
+                                        onDismissRequest = { sortMenuExpanded = false },
+                                        shape = squircle(22.dp),
+                                        containerColor = if (isDark) Color(0xEC1E1E22) else Color(0xF0FFFFFF),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .width(196.dp)
+                                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                                        ) {
+                                            MediaSortField.entries.forEach { field ->
+                                                val active = sortSpec.field == field
+                                                RustMenuRow(
+                                                    label = field.label,
+                                                    checked = active,
+                                                    surface = glassSurface,
+                                                    accent = settings.accent,
+                                                    onClick = {
+                                                        onSelectSortField(field)
+                                                        sortMenuExpanded = false
                                                     },
                                                 )
-                                            },
-                                            trailingIcon = if (active) {
-                                                {
-                                                    Icon(
-                                                        imageVector = GalleryIcons.Check,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.size(16.dp),
-                                                    )
-                                                }
-                                            } else {
-                                                null
-                                            },
-                                            onClick = {
-                                                onSelectSortField(field)
-                                                sortMenuExpanded = false
-                                            },
-                                        )
+                                            }
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                color = glassSurface.separatorColor,
+                                            )
+                                            RustMenuRow(
+                                                label = if (sortSpec.direction == SortDirection.DESC) "Descending" else "Ascending",
+                                                trailingIcon = if (sortSpec.direction == SortDirection.DESC) GalleryIcons.ArrowDown else GalleryIcons.ArrowUp,
+                                                surface = glassSurface,
+                                                accent = settings.accent,
+                                                onClick = {
+                                                    onToggleSortDirection()
+                                                    sortMenuExpanded = false
+                                                },
+                                            )
+                                        }
                                     }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(vertical = 4.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant,
-                                    )
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = if (sortSpec.direction == SortDirection.DESC) {
-                                                    "Descending"
-                                                } else {
-                                                    "Ascending"
-                                                },
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                        },
-                                        trailingIcon = {
-                                            Icon(
-                                                imageVector = if (sortSpec.direction == SortDirection.DESC) {
-                                                    GalleryIcons.ArrowDown
-                                                } else {
-                                                    GalleryIcons.ArrowUp
-                                                },
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                        },
-                                        onClick = {
-                                            onToggleSortDirection()
-                                            sortMenuExpanded = false
-                                        },
-                                    )
                                 }
                             }
+                            HeaderIconButton(
+                                icon = GalleryIcons.Tune,
+                                contentDescription = "Glass & appearance settings",
+                                tint = glassSurface.textColor,
+                                onClick = {
+                                    if (onOpenSettings != null) onOpenSettings() else onCycleTheme()
+                                },
+                            )
                         }
-                        HeaderIconButton(
-                            icon = when (themeMode) {
-                                ThemeMode.SYSTEM -> GalleryIcons.Contrast
-                                ThemeMode.LIGHT -> GalleryIcons.Sun
-                                ThemeMode.DARK -> GalleryIcons.Moon
-                            },
-                            contentDescription = "Cycle theme",
-                            onClick = onCycleTheme,
-                        )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun RustMenuRow(
+    label: String,
+    surface: RustGlassSurface,
+    accent: Color,
+    onClick: () -> Unit,
+    checked: Boolean = false,
+    trailingIcon: ImageVector? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(36.dp) // MenuItem height = 36
+            .clip(squircle(14.dp)) // hover pill radius = 14
+            .background(if (checked) surface.fillColor else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(modifier = Modifier.width(20.dp), contentAlignment = Alignment.CenterStart) {
+            if (checked) {
+                Icon(
+                    imageVector = GalleryIcons.Check,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        }
+        Text(
+            text = label,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (checked) accent else surface.textColor,
+            modifier = Modifier.weight(1f),
+        )
+        if (trailingIcon != null) {
+            Icon(
+                imageVector = trailingIcon,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
 }
@@ -325,7 +355,7 @@ fun HeaderIconButton(
         modifier = modifier
             .size(38.dp)
             .clip(CircleShape)
-            .galleryScaleFeedback(interactionSource = interactionSource, pressedScale = 0.94f)
+            .galleryScaleFeedback(interactionSource = interactionSource, pressedScale = 1.06f)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
