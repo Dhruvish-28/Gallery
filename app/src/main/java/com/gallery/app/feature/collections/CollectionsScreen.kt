@@ -308,10 +308,12 @@ private fun CollectionListRow(
     onClick: () -> Unit,
 ) {
     val surface = LocalSurface.current
+    val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .galleryScaleFeedback(interactionSource = interactionSource, pressedScale = 0.98f)
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

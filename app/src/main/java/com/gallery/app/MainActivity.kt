@@ -14,10 +14,15 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -919,17 +924,35 @@ private fun GalleryRoot(
                 },
         )
 
-        // 5-second floating Undo capsule after one-tap move to Trash
-        if (undoTrashItems.isNotEmpty()) {
-            RustGlassToast(
-                message = "Moved ${undoTrashItems.size} item(s) to Trash",
-                actionLabel = "Undo",
-                onAction = ::undoLastTrash,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = if (effectiveDockVisible) 90.dp else 18.dp, start = 16.dp, end = 16.dp),
-            )
+        // 5-second spring-animated floating Undo capsule after one-tap move to Trash
+        AnimatedVisibility(
+            visible = undoTrashItems.isNotEmpty(),
+            enter = if (reducedMotion) {
+                fadeIn(GallerySprings.resolve(true, RustTuning.SNAP.spec()))
+            } else {
+                fadeIn(RustTuning.SNAP.spec()) +
+                    slideInVertically(RustTuning.SMOOTH.spec()) { it / 2 } +
+                    scaleIn(initialScale = 0.92f, animationSpec = RustTuning.BOUNCY.spec())
+            },
+            exit = if (reducedMotion) {
+                fadeOut(GallerySprings.resolve(true, RustTuning.SNAP.spec()))
+            } else {
+                fadeOut(RustTuning.SNAP.spec()) +
+                    slideOutVertically(RustTuning.SNAP.spec()) { it / 2 } +
+                    scaleOut(targetScale = 0.92f, animationSpec = RustTuning.SNAP.spec())
+            },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = if (effectiveDockVisible) 90.dp else 18.dp, start = 16.dp, end = 16.dp),
+        ) {
+            if (undoTrashItems.isNotEmpty()) {
+                RustGlassToast(
+                    message = "Moved ${undoTrashItems.size} item(s) to Trash",
+                    actionLabel = "Undo",
+                    onAction = ::undoLastTrash,
+                )
+            }
         }
 
         SnackbarHost(

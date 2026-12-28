@@ -3,6 +3,7 @@ package com.gallery.app.core.designsystem
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,6 +13,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -28,7 +30,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.gallery.app.core.motion.GallerySprings
+import com.gallery.app.core.motion.LocalReducedMotion
 import com.gallery.app.core.motion.PressGlowState
+import com.gallery.app.core.motion.RustTuning
 import kotlin.math.exp
 import kotlin.math.pow
 
@@ -561,11 +566,17 @@ fun RustGlassBackdrop(
                 )
             }
             RustGlassWallpaper.DEFAULT -> {
-                // Pure OLED black in dark mode; crisp neutral light surface in light mode
+                // Pure OLED black in dark mode; crisp neutral light surface in light mode (smooth spring transition)
+                val reducedMotion = LocalReducedMotion.current
+                val bgColor by animateColorAsState(
+                    targetValue = if (isDark) Color.Black else Color(0xFFF6F7F9),
+                    animationSpec = GallerySprings.resolve(reducedMotion, RustTuning.SMOOTH.spec()),
+                    label = "default_wallpaper_bg",
+                )
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(if (isDark) Color.Black else Color(0xFFF6F7F9)),
+                        .background(bgColor),
                 )
             }
         }

@@ -3,6 +3,14 @@ package com.gallery.app.feature.studio
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -79,6 +87,9 @@ import com.gallery.app.core.designsystem.rememberIsDarkTheme
 import com.gallery.app.core.designsystem.rustGlass
 import com.gallery.app.core.designsystem.squircle
 import com.gallery.app.core.icons.GalleryIcons
+import com.gallery.app.core.motion.GallerySprings
+import com.gallery.app.core.motion.LocalReducedMotion
+import com.gallery.app.core.motion.RustTuning
 import com.gallery.app.core.ui.RustButtonKind
 import com.gallery.app.core.ui.RustContentCard
 import com.gallery.app.core.ui.RustGlassButton
@@ -109,8 +120,23 @@ fun StudioScreen(
         onActiveToolChanged(activeTool)
     }
     val isDark = rememberIsDarkTheme()
+    val reducedMotion = LocalReducedMotion.current
 
-    when (activeTool) {
+    AnimatedContent(
+        targetState = activeTool,
+        transitionSpec = {
+            if (reducedMotion) {
+                fadeIn(GallerySprings.resolve(true, RustTuning.SNAP.spec())) togetherWith
+                    fadeOut(GallerySprings.resolve(true, RustTuning.SNAP.spec()))
+            } else {
+                val forward = targetState != StudioTool.NONE
+                (fadeIn(RustTuning.SNAP.spec()) + slideInHorizontally(RustTuning.SMOOTH.spec()) { if (forward) it / 8 else -it / 8 } + scaleIn(initialScale = 0.96f, animationSpec = RustTuning.SMOOTH.spec())) togetherWith
+                    (fadeOut(RustTuning.SNAP.spec()) + slideOutHorizontally(RustTuning.SMOOTH.spec()) { if (forward) -it / 8 else it / 8 } + scaleOut(targetScale = 0.96f, animationSpec = RustTuning.SMOOTH.spec()))
+            }
+        },
+        label = "studio_tool_transition",
+    ) { tool ->
+    when (tool) {
         StudioTool.NONE -> {
             LazyColumn(
                 state = listState,
@@ -174,6 +200,7 @@ fun StudioScreen(
             },
             modifier = modifier.padding(top = topContentPadding),
         )
+    }
     }
 }
 
