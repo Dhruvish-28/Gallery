@@ -440,6 +440,12 @@ private fun GalleryRoot(
                             onToggleSelection = timelineViewModel::toggleSelection,
                             onRangeSelection = timelineViewModel::setRangeSelection,
                             onTileBoundsUpdated = { id, rect -> thumbnailBounds[id] = rect },
+                            videoAutoplayEnabled = activeDestination == GalleryDestination.TIMELINE &&
+                                viewerState == null &&
+                                editingItem == null &&
+                                !searchOpen &&
+                                !showSettingsSheet &&
+                                !uiState.isSelectionMode,
                         )
                     }
                     GalleryDestination.COLLECTIONS -> {

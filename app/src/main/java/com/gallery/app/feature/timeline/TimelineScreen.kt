@@ -1,5 +1,6 @@
 package com.gallery.app.feature.timeline
 
+import android.view.TextureView
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -30,9 +31,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -46,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -75,6 +79,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
@@ -114,6 +122,9 @@ fun TimelineScreen(
     onToggleSelection: (Long) -> Unit,
     onRangeSelection: (anchorIndex: Int, currentIndex: Int, baseSelection: Set<Long>, select: Boolean) -> Unit,
     onTileBoundsUpdated: (mediaId: Long, rect: Rect) -> Unit = { _, _ -> },
+    videoAutoplayEnabled: Boolean = true,
+    gridState: LazyGridState = rememberLazyGridState(),
+    listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier,
 ) {
     when (uiState.accessState) {
@@ -164,6 +175,9 @@ fun TimelineScreen(
                             onToggleSelection = onToggleSelection,
                             onRangeSelection = onRangeSelection,
                             onTileBoundsUpdated = onTileBoundsUpdated,
+                            videoAutoplayEnabled = videoAutoplayEnabled,
+                            gridState = gridState,
+                            listState = listState,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -181,16 +195,40 @@ private fun TimelineMediaSurface(
     onToggleSelection: (Long) -> Unit,
     onRangeSelection: (anchorIndex: Int, currentIndex: Int, baseSelection: Set<Long>, select: Boolean) -> Unit,
     onTileBoundsUpdated: (mediaId: Long, rect: Rect) -> Unit,
+    videoAutoplayEnabled: Boolean,
+    gridState: LazyGridState,
+    listState: LazyListState,
     modifier: Modifier = Modifier,
 ) {
     val reducedMotion = LocalReducedMotion.current
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
 
-    val gridState = rememberLazyGridState()
-    val listState = rememberLazyListState()
+    // Pooled muted looping previews (at most 2 concurrent ExoPlayer instances)
+    val videoPreviewPool = remember(context) { VideoPreviewPool(context) }
+    var isAppForeground by remember { mutableStateOf(true) }
+
+    DisposableEffect(lifecycleOwner, videoPreviewPool) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> isAppForeground = true
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    isAppForeground = false
+                    videoPreviewPool.pauseAndReleaseAll()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            videoPreviewPool.pauseAndReleaseAll()
+        }
+    }
 
     // Live pinch zoom visual feedback before snapping to next column tier (3 / 4 / 6)
     var pinchVisualScale by remember { mutableFloatStateOf(1f) }
@@ -271,6 +309,69 @@ private fun TimelineMediaSurface(
                 listState.isScrollInProgress
             }
         }
+    }
+
+    val isCurrentlyScrolling = isScrollingState.value
+    // Start at most 2 muted looping video previews only after scrolling stops
+    LaunchedEffect(
+        isCurrentlyScrolling,
+        isAppForeground,
+        reducedMotion,
+        videoAutoplayEnabled,
+        uiState.isSelectionMode,
+        uiState.layoutMode,
+        uiState.entries,
+    ) {
+        if (isCurrentlyScrolling || !isAppForeground || reducedMotion || !videoAutoplayEnabled || uiState.isSelectionMode) {
+            videoPreviewPool.pauseAndReleaseAll()
+            return@LaunchedEffect
+        }
+        delay(350L)
+        val candidates = if (uiState.layoutMode == TimelineLayoutMode.GRID) {
+            val layoutInfo = gridState.layoutInfo
+            val vpTop = layoutInfo.viewportStartOffset
+            val vpBottom = layoutInfo.viewportEndOffset
+            val vpCenter = (vpTop + vpBottom) * 0.5f
+            layoutInfo.visibleItemsInfo.mapNotNull { info ->
+                val entry = uiState.entries.getOrNull(info.index) as? TimelineEntry.GridMedia ?: return@mapNotNull null
+                if (!entry.item.isVideo) return@mapNotNull null
+                val top = info.offset.y
+                val bottom = top + info.size.height
+                VisibleVideoCandidate(
+                    mediaId = entry.item.id,
+                    contentUri = entry.item.contentUri,
+                    visibleFraction = computeVisibleFraction(top, bottom, vpTop, vpBottom),
+                    distanceFromCenterPx = distanceToViewportCenter(top, bottom, vpCenter),
+                )
+            }
+        } else {
+            val layoutInfo = listState.layoutInfo
+            val vpTop = layoutInfo.viewportStartOffset
+            val vpBottom = layoutInfo.viewportEndOffset
+            val vpCenter = (vpTop + vpBottom) * 0.5f
+            buildList {
+                layoutInfo.visibleItemsInfo.forEach { info ->
+                    val entry = uiState.entries.getOrNull(info.index) as? TimelineEntry.MosaicRow ?: return@forEach
+                    val top = info.offset
+                    val bottom = top + info.size
+                    val fraction = computeVisibleFraction(top, bottom, vpTop, vpBottom)
+                    val dist = distanceToViewportCenter(top, bottom, vpCenter)
+                    entry.tiles.forEach { tile ->
+                        if (tile.item.isVideo) {
+                            add(
+                                VisibleVideoCandidate(
+                                    mediaId = tile.item.id,
+                                    contentUri = tile.item.contentUri,
+                                    visibleFraction = fraction,
+                                    distanceFromCenterPx = dist,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        videoPreviewPool.syncActiveVideos(VideoPreviewSelector.selectActiveVideos(candidates))
     }
 
     val scrollFractionState = remember(uiState.layoutMode, uiState.entries.size) {
@@ -429,12 +530,14 @@ private fun TimelineMediaSurface(
                         }
                         is TimelineEntry.GridMedia -> {
                             val selected = entry.item.id in uiState.selectedIds
+                            val previewSlot = if (entry.item.isVideo) videoPreviewPool.activeSlots[entry.item.id] else null
                             MediaGridTile(
                                 item = entry.item,
                                 thumbnailPx = thumbnailPx,
                                 selected = selected,
                                 showCheckBadge = uiState.isSelectionMode,
                                 showDurationLabel = uiState.columnCount <= 4,
+                                previewSlot = previewSlot,
                                 onBoundsChanged = { rect ->
                                     tileBounds[entry.flatIndex] = rect
                                     latestOnTileBoundsUpdated(entry.item.id, rect)
@@ -483,15 +586,17 @@ private fun TimelineMediaSurface(
                             ) {
                                 entry.tiles.forEach { tile ->
                                     val selected = tile.item.id in uiState.selectedIds
+                                    val previewSlot = if (tile.item.isVideo) videoPreviewPool.activeSlots[tile.item.id] else null
                                     MediaGridTile(
                                         item = tile.item,
                                         thumbnailPx = thumbnailPx,
                                         selected = selected,
                                         showCheckBadge = uiState.isSelectionMode,
                                         showDurationLabel = uiState.columnCount <= 4,
+                                        previewSlot = previewSlot,
                                         onBoundsChanged = { rect ->
                                             tileBounds[tile.flatIndex] = rect
-                                            onTileBoundsUpdated(tile.item.id, rect)
+                                            latestOnTileBoundsUpdated(tile.item.id, rect)
                                         },
                                         onClick = { handleTileClick(tile.item, tile.flatIndex) },
                                         onLongClick = { startDragSelection(tile.item, tile.flatIndex) },
@@ -583,6 +688,7 @@ private fun MediaGridTile(
     selected: Boolean,
     showCheckBadge: Boolean,
     showDurationLabel: Boolean,
+    previewSlot: VideoPreviewSlot? = null,
     onBoundsChanged: (Rect) -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -647,6 +753,37 @@ private fun MediaGridTile(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
+
+            // Keep Coil still frame underneath until ExoPlayer renders its first video frame
+            if (previewSlot != null) {
+                val frameReady = previewSlot.firstFrameReady.value
+                val videoAlpha by animateFloatAsState(
+                    targetValue = if (frameReady) 1f else 0f,
+                    animationSpec = GallerySprings.resolve(reducedMotion, GallerySprings.standard()),
+                    label = "video_preview_alpha",
+                )
+                AndroidView(
+                    factory = { ctx ->
+                        TextureView(ctx).apply {
+                            isClickable = false
+                            isFocusable = false
+                            previewSlot.attachTextureView(this)
+                            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                                previewSlot.applyCenterCrop()
+                            }
+                        }
+                    },
+                    update = { view ->
+                        previewSlot.attachTextureView(view)
+                    },
+                    onRelease = { view ->
+                        previewSlot.detachTextureView(view)
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = videoAlpha },
+                )
+            }
 
             if (selected) {
                 Box(
