@@ -30,9 +30,120 @@ data class MediaDetails(
     val location: String?,
 )
 
+@Immutable
+data class MoveMediaResult(
+    val movedItems: List<MediaItem>,
+    val failedItems: List<MediaItem>,
+)
+
 object MediaStoreOps {
     const val TRASH_RETENTION_DAYS = 30L
     const val TRASH_RETENTION_MS = TRASH_RETENTION_DAYS * 24L * 60L * 60L * 1000L
+
+    fun normalizeTargetRelativePath(rawPath: String, isVideo: Boolean): String {
+        val clean = rawPath.replace('\\', '/').trim().trim('/')
+        if (clean.isEmpty()) return if (isVideo) "Movies/Gallery/" else "Pictures/Gallery/"
+        return "$clean/"
+    }
+
+    fun buildUniqueCopyName(displayName: String, suffix: Long = System.currentTimeMillis() % 100_000L): String {
+        val safe = displayName.trim().ifEmpty { "media" }
+        val dot = safe.lastIndexOf('.')
+        return if (dot > 0 && dot < safe.lastIndex) {
+            "${safe.substring(0, dot)}_copy_$suffix${safe.substring(dot)}"
+        } else {
+            "${safe}_copy_$suffix"
+        }
+    }
+
+    /**
+     * Copies selected media files into any device folder path via MediaStore (API 29+).
+     * Returns count of files successfully copied.
+     */
+    suspend fun copyMediaToFolder(
+        context: Context,
+        items: List<MediaItem>,
+        targetRelativePath: String,
+    ): Int = withContext(Dispatchers.IO) {
+        if (items.isEmpty()) return@withContext 0
+        val resolver = context.contentResolver
+        var copied = 0
+        for (item in items) {
+            val relPath = normalizeTargetRelativePath(targetRelativePath, item.isVideo)
+            val collection = if (item.isVideo) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                } else {
+                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                }
+            } else {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                } else {
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                }
+            }
+            val newName = buildUniqueCopyName(item.displayName, System.currentTimeMillis() % 100_000L + copied)
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, newName)
+                put(MediaStore.MediaColumns.MIME_TYPE, item.mimeType.ifBlank { if (item.isVideo) "video/mp4" else "image/jpeg" })
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+            }
+            var destUri: Uri? = null
+            try {
+                destUri = resolver.insert(collection, values) ?: continue
+                resolver.openInputStream(Uri.parse(item.contentUri))?.use { input ->
+                    resolver.openOutputStream(destUri)?.use { output ->
+                        input.copyTo(output, bufferSize = 32 * 1024)
+                    } ?: error("Null output stream")
+                } ?: error("Null input stream")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                    resolver.update(destUri, done, null, null)
+                }
+                copied++
+            } catch (_: Throwable) {
+                destUri?.let {
+                    try {
+                        resolver.delete(it, null, null)
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+        }
+        copied
+    }
+
+    /**
+     * Moves media files into any device folder path by updating MediaStore RELATIVE_PATH.
+     * Falls back gracefully by returning any items blocked by Scoped Storage in failedItems.
+     */
+    suspend fun moveMediaToFolder(
+        context: Context,
+        items: List<MediaItem>,
+        targetRelativePath: String,
+    ): MoveMediaResult = withContext(Dispatchers.IO) {
+        if (items.isEmpty()) return@withContext MoveMediaResult(emptyList(), emptyList())
+        val resolver = context.contentResolver
+        val moved = ArrayList<MediaItem>(items.size)
+        val failed = ArrayList<MediaItem>()
+        for (item in items) {
+            val relPath = normalizeTargetRelativePath(targetRelativePath, item.isVideo)
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+            }
+            try {
+                val rows = resolver.update(Uri.parse(item.contentUri), values, null, null)
+                if (rows > 0) moved.add(item) else failed.add(item)
+            } catch (_: Throwable) {
+                failed.add(item)
+            }
+        }
+        MoveMediaResult(moved, failed)
+    }
 
     fun createFavoriteIntentSender(
         context: Context,

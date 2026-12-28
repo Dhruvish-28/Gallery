@@ -1079,26 +1079,161 @@ private fun GalleryRoot(
     albumActionMode?.let { mode ->
         val isMove = mode == AlbumActionMode.MOVE
         val sourceCustomAlbumId = (activeCollection?.id as? CollectionId.CustomAlbum)?.albumId
+        val sourceFolderPath = activeCollection?.relativePath?.replace('\\', '/')?.trim()?.trim('/')
+        var newFolderName by remember(mode) { mutableStateOf("") }
+        var showNewFolderInput by remember(mode) { mutableStateOf(false) }
+
+        val customTargets = collectionsSnapshot.albums.filter {
+            val cid = it.id as? CollectionId.CustomAlbum
+            cid != null && (!isMove || cid.albumId != sourceCustomAlbumId)
+        }
+        val folderTargets = collectionsSnapshot.folders.filter { folder ->
+            val path = folder.relativePath?.replace('\\', '/')?.trim()?.trim('/')
+            !path.isNullOrEmpty() && (!isMove || !path.equals(sourceFolderPath, ignoreCase = true))
+        }
+
+        fun executeFolderTransfer(targetTitle: String, targetRelPath: String) {
+            val selectedItems = currentSelectedItems()
+            albumActionMode = null
+            scope.launch {
+                if (isMove) {
+                    val result = MediaStoreOps.moveMediaToFolder(context, selectedItems, targetRelPath)
+                    clearActiveSelection()
+                    timelineViewModel.refreshMedia()
+                    val msg = when {
+                        result.failedItems.isEmpty() -> "Moved ${result.movedItems.size} item(s) to $targetTitle"
+                        result.movedItems.isEmpty() -> "Couldn't move items to $targetTitle (grant Media management in Settings)"
+                        else -> "Moved ${result.movedItems.size}; ${result.failedItems.size} skipped"
+                    }
+                    snackbarHostState.showSnackbar(msg)
+                } else {
+                    val copiedCount = MediaStoreOps.copyMediaToFolder(context, selectedItems, targetRelPath)
+                    clearActiveSelection()
+                    timelineViewModel.refreshMedia()
+                    snackbarHostState.showSnackbar(
+                        if (copiedCount > 0) "Copied $copiedCount item(s) to $targetTitle"
+                        else "Couldn't copy items to $targetTitle",
+                    )
+                }
+            }
+        }
+
         AlertDialog(
             onDismissRequest = { albumActionMode = null },
-            title = { Text(if (isMove) "Move to album" else "Copy to album") },
+            title = { Text(if (isMove) "Move to folder" else "Copy to folder") },
             text = {
-                val targets = collectionsSnapshot.albums.filter {
-                    val cid = it.id as? CollectionId.CustomAlbum
-                    cid != null && (!isMove || cid.albumId != sourceCustomAlbumId)
-                }
-                if (targets.isEmpty()) {
-                    Text(
-                        if (isMove) "No other custom albums available. Create one in Collections first."
-                        else "No custom albums yet. Create one in Collections first.",
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        targets.forEach { album ->
-                            val targetAlbumId = (album.id as? CollectionId.CustomAlbum)?.albumId ?: return@forEach
+                androidx.compose.foundation.lazy.LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.height(340.dp).fillMaxWidth(),
+                ) {
+                    // Create a brand-new real Pictures/<name>/ folder directly inside Copy/Move
+                    item(key = "new_folder_action") {
+                        if (showNewFolderInput) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            ) {
+                                androidx.compose.material3.OutlinedTextField(
+                                    value = newFolderName,
+                                    onValueChange = { newFolderName = it },
+                                    label = { Text("New folder name") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(
+                                        onClick = {
+                                            val clean = newFolderName.trim()
+                                            if (clean.isNotEmpty()) {
+                                                executeFolderTransfer(clean, "Pictures/$clean/")
+                                            }
+                                        },
+                                    ) {
+                                        Text(if (isMove) "Create & Move" else "Create & Copy")
+                                    }
+                                    TextButton(onClick = { showNewFolderInput = false }) {
+                                        Text("Cancel")
+                                    }
+                                }
+                            }
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showNewFolderInput = true }
+                                    .padding(vertical = 10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = GalleryIcons.Add,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = "New folder / album…",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+
+                    if (folderTargets.isNotEmpty()) {
+                        item(key = "hdr_folders") {
                             Text(
-                                text = "${album.title}  (${album.count})",
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = "Device folders",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                            )
+                        }
+                        items(count = folderTargets.size, key = { "folder_${folderTargets[it].title}_$it" }) { idx ->
+                            val folder = folderTargets[idx]
+                            val relPath = folder.relativePath ?: return@items
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { executeFolderTransfer(folder.title, relPath) }
+                                    .padding(vertical = 10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = GalleryIcons.Collections,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = folder.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = "${folder.count}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+
+                    if (customTargets.isNotEmpty()) {
+                        item(key = "hdr_custom") {
+                            Text(
+                                text = "Custom albums",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                            )
+                        }
+                        items(count = customTargets.size, key = { "custom_${customTargets[it].title}_$it" }) { idx ->
+                            val album = customTargets[idx]
+                            val targetAlbumId = (album.id as? CollectionId.CustomAlbum)?.albumId ?: return@items
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
@@ -1117,8 +1252,26 @@ private fun GalleryRoot(
                                             snackbarHostState.showSnackbar("$verb ${selectedIds.size} item(s) to ${album.title}")
                                         }
                                     }
-                                    .padding(vertical = 8.dp),
-                            )
+                                    .padding(vertical = 10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = GalleryIcons.Timeline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = album.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = "${album.count}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }

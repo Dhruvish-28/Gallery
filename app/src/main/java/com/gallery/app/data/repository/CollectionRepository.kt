@@ -39,6 +39,7 @@ data class CollectionSummary(
     val count: Int,
     val coverUri: String?,
     val subtitle: String? = null,
+    val relativePath: String? = null,
 )
 
 @Immutable
@@ -298,6 +299,7 @@ class CollectionRepository(
                         title = "Camera",
                         count = camera.size,
                         coverUri = camera.first().contentUri,
+                        relativePath = camera.first().relativePath.ifBlank { "DCIM/Camera/" },
                     ),
                 )
             }
@@ -308,6 +310,7 @@ class CollectionRepository(
                         title = "Screenshots",
                         count = screenshots.size,
                         coverUri = screenshots.first().contentUri,
+                        relativePath = screenshots.first().relativePath.ifBlank { "Pictures/Screenshots/" },
                     ),
                 )
             }
@@ -318,6 +321,7 @@ class CollectionRepository(
                         title = "WhatsApp",
                         count = whatsapp.size,
                         coverUri = whatsapp.first().contentUri,
+                        relativePath = whatsapp.first().relativePath.ifBlank { "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images/" },
                     ),
                 )
             }
@@ -332,6 +336,7 @@ class CollectionRepository(
                         title = first.bucketName,
                         count = list.size,
                         coverUri = first.contentUri,
+                        relativePath = first.relativePath.ifBlank { "Pictures/${first.bucketName}/" },
                     )
                 }
                 .sortedByDescending { it.count }

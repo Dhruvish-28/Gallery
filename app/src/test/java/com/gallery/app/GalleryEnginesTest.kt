@@ -145,4 +145,14 @@ class GalleryEnginesTest {
         // Sanity ceiling on JVM host — must stay well under 2 seconds for 10,500 items
         assertTrue("10,500-item sort+group took ${elapsedMs}ms", elapsedMs < 2_500L)
     }
+
+    @Test
+    fun copyMovePathAndFilenameHelpersWork() {
+        assertEquals("Pictures/Trip/", MediaStoreOps.normalizeTargetRelativePath("Pictures\\Trip", isVideo = false))
+        assertEquals("Pictures/Gallery/", MediaStoreOps.normalizeTargetRelativePath("   ", isVideo = false))
+        assertEquals("Movies/Gallery/", MediaStoreOps.normalizeTargetRelativePath("", isVideo = true))
+        assertEquals("IMG_1234_copy_99.jpg", MediaStoreOps.buildUniqueCopyName("IMG_1234.jpg", 99L))
+        assertEquals("clip_copy_7.mp4", MediaStoreOps.buildUniqueCopyName("clip.mp4", 7L))
+        assertEquals("noext_copy_5", MediaStoreOps.buildUniqueCopyName("noext", 5L))
+    }
 }
