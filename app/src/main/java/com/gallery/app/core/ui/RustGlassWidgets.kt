@@ -614,13 +614,18 @@ fun RustSettingsRow(
 @Composable
 fun RustGlassToast(
     message: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val isDark = LocalIsDarkTheme.current
-    Box(
+    val settings = LocalRustGlassSettings.current
+    Row(
         modifier = modifier
             .rustGlass(CapsuleSquircle, GlassMaterial.THICK, isDark = isDark, elevationOverride = 12.dp)
-            .padding(horizontal = 18.dp, vertical = 11.dp),
+            .padding(start = 18.dp, end = if (actionLabel != null) 12.dp else 18.dp, top = 11.dp, bottom = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
             text = message,
@@ -628,6 +633,18 @@ fun RustGlassToast(
             color = RustGlassSurface.glass(if (isDark) 1f else 0f).textColor,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
         )
+        if (actionLabel != null && onAction != null) {
+            Text(
+                text = actionLabel,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = settings.accent,
+                modifier = Modifier
+                    .clip(CapsuleSquircle)
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
     }
 }

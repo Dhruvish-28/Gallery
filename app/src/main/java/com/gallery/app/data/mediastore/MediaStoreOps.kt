@@ -1,5 +1,6 @@
 package com.gallery.app.data.mediastore
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.IntentSender
 import android.net.Uri
@@ -51,6 +52,33 @@ object MediaStoreOps {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || items.isEmpty()) return null
         val uris = items.map { Uri.parse(it.contentUri) }
         return MediaStore.createTrashRequest(context.contentResolver, uris, trashed).intentSender
+    }
+
+    /**
+     * Moves items to or from the system Trash without a confirmation dialog when Android 12+
+     * `MANAGE_MEDIA` is granted. Returns the items successfully updated, or empty list if the
+     * caller should fall back to [createTrashIntentSender].
+     */
+    suspend fun trashWithoutDialog(
+        context: Context,
+        items: List<MediaItem>,
+        trashed: Boolean,
+    ): List<MediaItem> = withContext(Dispatchers.IO) {
+        if (items.isEmpty() || !MediaPermissions.canManageMedia(context)) return@withContext emptyList()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@withContext emptyList()
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.IS_TRASHED, if (trashed) 1 else 0)
+        }
+        val updated = ArrayList<MediaItem>(items.size)
+        for (item in items) {
+            try {
+                val rows = context.contentResolver.update(Uri.parse(item.contentUri), values, null, null)
+                if (rows > 0) updated.add(item)
+            } catch (_: Throwable) {
+                // Caller will fall back to standard createTrashRequest confirmation for failed items.
+            }
+        }
+        updated
     }
 
     fun createDeleteIntentSender(

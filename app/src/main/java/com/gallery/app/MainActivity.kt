@@ -242,6 +242,17 @@ private fun GalleryRoot(
     var searchOpen by remember { mutableStateOf(false) }
     var showAddToAlbumDialog by remember { mutableStateOf(false) }
     var dockVisible by remember { mutableStateOf(true) }
+    var pendingManageMediaItems by remember { mutableStateOf<List<MediaItem>?>(null) }
+    var undoTrashItems by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
+    var undoTrashToken by remember { mutableIntStateOf(0) }
+
+    // Auto-dismiss the 5-second Undo bar after one-tap delete
+    LaunchedEffect(undoTrashToken) {
+        if (undoTrashItems.isNotEmpty()) {
+            kotlinx.coroutines.delay(5000L)
+            undoTrashItems = emptyList()
+        }
+    }
 
     // Hoisted scroll states so Timeline and Albums/Collections preserve scroll positions across swipes
     val timelineGridState = rememberLazyGridState()
@@ -321,7 +332,7 @@ private fun GalleryRoot(
         }
     }
 
-    fun requestTrash(items: List<MediaItem>) {
+    fun launchSystemTrashConfirmation(items: List<MediaItem>) {
         if (items.isEmpty()) return
         val sender = MediaStoreOps.createTrashIntentSender(context, items, trashed = true)
         if (sender != null) {
@@ -331,7 +342,56 @@ private fun GalleryRoot(
                 items.forEach { app.collectionRepository.moveToFallbackTrash(it) }
                 timelineViewModel.clearSelection()
                 viewerState = null
-                snackbarHostState.showSnackbar("Moved ${items.size} item(s) to Trash (30 days)")
+                undoTrashItems = items
+                undoTrashToken++
+            }
+        }
+    }
+
+    fun requestTrash(items: List<MediaItem>) {
+        if (items.isEmpty()) return
+        // Android 12+ with MANAGE_MEDIA granted: move directly to system Trash with no dialog + 5s Undo bar
+        if (MediaPermissions.canManageMedia(context)) {
+            scope.launch {
+                val moved = MediaStoreOps.trashWithoutDialog(context, items, trashed = true)
+                if (moved.isNotEmpty()) {
+                    timelineViewModel.refreshMedia()
+                    timelineViewModel.clearSelection()
+                    viewerState = null
+                    undoTrashItems = moved
+                    undoTrashToken++
+                }
+                val remaining = if (moved.size == items.size) emptyList() else items.filterNot { it in moved }
+                if (remaining.isNotEmpty()) {
+                    launchSystemTrashConfirmation(remaining)
+                }
+            }
+            return
+        }
+        // Ask once on Android 12+ to explain why MANAGE_MEDIA enables one-tap delete
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !RustGlassSettingsStore.hasShownManageMediaPrompt(context)) {
+            RustGlassSettingsStore.markManageMediaPromptShown(context)
+            pendingManageMediaItems = items
+            return
+        }
+        launchSystemTrashConfirmation(items)
+    }
+
+    fun undoLastTrash() {
+        val toRestore = undoTrashItems
+        if (toRestore.isEmpty()) return
+        undoTrashItems = emptyList()
+        scope.launch {
+            if (MediaPermissions.canManageMedia(context)) {
+                MediaStoreOps.trashWithoutDialog(context, toRestore, trashed = false)
+                timelineViewModel.refreshMedia()
+            } else {
+                val sender = MediaStoreOps.createTrashIntentSender(context, toRestore, trashed = false)
+                if (sender != null) {
+                    intentSenderLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                } else {
+                    toRestore.forEach { app.collectionRepository.restoreFromFallbackTrash(it.id) }
+                }
             }
         }
     }
@@ -647,6 +707,19 @@ private fun GalleryRoot(
             )
         }
 
+        // 5-second floating Undo capsule after one-tap move to Trash
+        if (undoTrashItems.isNotEmpty()) {
+            RustGlassToast(
+                message = "Moved ${undoTrashItems.size} item(s) to Trash",
+                actionLabel = "Undo",
+                onAction = ::undoLastTrash,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = if (effectiveDockVisible) 90.dp else 18.dp, start = 16.dp, end = 16.dp),
+            )
+        }
+
         SnackbarHost(
             hostState = snackbarHostState,
             snackbar = { data ->
@@ -714,6 +787,48 @@ private fun GalleryRoot(
                 },
             )
         }
+    }
+
+    // One-time explanation dialog for Android 12+ Media Management (no Device Admin)
+    pendingManageMediaItems?.let { itemsToTrash ->
+        AlertDialog(
+            onDismissRequest = { pendingManageMediaItems = null },
+            title = { Text("Enable one-tap delete?") },
+            text = {
+                Text(
+                    "With Media management permission in Android settings, Gallery can move photos and videos directly to the system Trash with no popup every time, and shows a 5-second Undo bar. Permanent delete from Trash will still ask for confirmation.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingManageMediaItems = null
+                        val intent = MediaPermissions.createManageMediaSettingsIntent(context)
+                        if (intent != null) {
+                            try {
+                                context.startActivity(intent)
+                            } catch (_: Throwable) {
+                                launchSystemTrashConfirmation(itemsToTrash)
+                            }
+                        } else {
+                            launchSystemTrashConfirmation(itemsToTrash)
+                        }
+                    },
+                ) {
+                    Text("Open Settings")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        pendingManageMediaItems = null
+                        launchSystemTrashConfirmation(itemsToTrash)
+                    },
+                ) {
+                    Text("Keep confirmation")
+                }
+            },
+        )
     }
 
     if (showAddToAlbumDialog) {

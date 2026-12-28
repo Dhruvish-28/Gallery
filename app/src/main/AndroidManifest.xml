@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <!-- API 34+ partial photo/video access -->
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <!-- API 31+ optional one-tap trash without per-delete popup (user-granted in Settings) -->
+    <uses-permission android:name="android.permission.MANAGE_MEDIA" />
     <!-- API 29-32 legacy external storage read -->
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"

@@ -80,6 +80,19 @@ object RustGlassSettingsStore {
     private const val KEY_REDUCE_MOTION = "reduce_motion"
     private const val KEY_INCREASE_CONTRAST = "increase_contrast"
     private const val KEY_WALLPAPER = "wallpaper"
+    private const val KEY_MANAGE_MEDIA_PROMPT_SHOWN = "manage_media_prompt_shown"
+
+    fun hasShownManageMediaPrompt(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_MANAGE_MEDIA_PROMPT_SHOWN, false)
+    }
+
+    fun markManageMediaPromptShown(context: Context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_MANAGE_MEDIA_PROMPT_SHOWN, true)
+            .apply()
+    }
 
     fun load(context: Context): RustGlassSettings {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
