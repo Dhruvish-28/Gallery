@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -97,15 +99,21 @@ enum class StudioTool {
 fun StudioScreen(
     availablePhotos: List<MediaItem>,
     onExported: (Uri, String) -> Unit,
+    listState: LazyListState = rememberLazyListState(),
+    onActiveToolChanged: (StudioTool) -> Unit = {},
     topContentPadding: Dp = 0.dp,
     modifier: Modifier = Modifier,
 ) {
     var activeTool by remember { mutableStateOf(StudioTool.NONE) }
+    androidx.compose.runtime.LaunchedEffect(activeTool) {
+        onActiveToolChanged(activeTool)
+    }
     val isDark = rememberIsDarkTheme()
 
     when (activeTool) {
         StudioTool.NONE -> {
             LazyColumn(
+                state = listState,
                 modifier = modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = topContentPadding + 8.dp, bottom = 110.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),

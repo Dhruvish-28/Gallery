@@ -125,6 +125,7 @@ import com.gallery.app.feature.collections.TrashScreen
 import com.gallery.app.feature.editor.EditorScreen
 import com.gallery.app.feature.search.SearchScreen
 import com.gallery.app.feature.studio.StudioScreen
+import com.gallery.app.feature.studio.StudioTool
 import com.gallery.app.feature.timeline.TimelineScreen
 import com.gallery.app.feature.timeline.TimelineViewModel
 import com.gallery.app.feature.viewer.ViewerScreen
@@ -254,30 +255,30 @@ private fun GalleryRoot(
         }
     }
 
-    // Hoisted scroll states so Timeline and Albums/Collections preserve scroll positions across swipes
+    // Hoisted scroll states so Timeline, Collections, and Studio preserve scroll positions across swipes
     val timelineGridState = rememberLazyGridState()
     val timelineListState = rememberLazyListState()
     val collectionsListState = rememberLazyListState()
+    val studioListState = rememberLazyListState()
+    var studioToolActive by remember { mutableStateOf(false) }
 
-    // Page 0 = Collections (Albums), Page 1 = Timeline.
-    // Dragging finger left -> right on Timeline reveals Albums; right -> left returns to Timeline.
-    val pagerState = rememberPagerState(initialPage = 1, pageCount = { 2 })
+    // Tab order: 0 = Timeline, 1 = Collections, 2 = Studio.
+    // Swiping finger right -> left advances to next tab; left -> right returns to previous tab.
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
 
-    // Keep FloatingDock highlight synced when the user finishes swiping between Albums and Timeline
+    // Keep FloatingDock selected tab synced when user finishes swiping between tabs
     LaunchedEffect(pagerState) {
         androidx.compose.runtime.snapshotFlow { pagerState.settledPage }
             .collect { settled ->
-                if (activeDestination != GalleryDestination.STUDIO) {
-                    val swipedDest = if (settled == 0) {
-                        GalleryDestination.COLLECTIONS
-                    } else {
-                        GalleryDestination.TIMELINE
-                    }
-                    if (activeDestination != swipedDest) {
-                        activeDestination = swipedDest
-                        activeCollection = null
-                        dockVisible = true
-                    }
+                val swipedDest = when (settled) {
+                    0 -> GalleryDestination.TIMELINE
+                    1 -> GalleryDestination.COLLECTIONS
+                    else -> GalleryDestination.STUDIO
+                }
+                if (activeDestination != swipedDest) {
+                    activeDestination = swipedDest
+                    activeCollection = null
+                    dockVisible = true
                 }
             }
     }
@@ -477,127 +478,117 @@ private fun GalleryRoot(
             // Wallpaper behind all glass layers (Petals / Dunes / Aurora / Default OLED black)
             RustGlassBackdrop()
 
-            val showStudio = activeDestination == GalleryDestination.STUDIO
-            AnimatedContent(
-                targetState = showStudio,
-                transitionSpec = {
-                    if (reducedMotion) {
-                        fadeIn(GallerySprings.resolve(true, GallerySprings.standard())) togetherWith
-                            fadeOut(GallerySprings.resolve(true, GallerySprings.standard()))
-                    } else {
-                        fadeIn(GallerySprings.standard()) togetherWith fadeOut(GallerySprings.standard())
-                    }
-                },
+            val pagerEnabled = !uiState.isSelectionMode &&
+                activeCollection == null &&
+                !studioToolActive &&
+                viewerState == null &&
+                editingItem == null &&
+                !searchOpen &&
+                !showSettingsSheet
+            val flingBehavior = PagerDefaults.flingBehavior(
+                state = pagerState,
+                snapAnimationSpec = GallerySprings.resolve(reducedMotion, RustTuning.SMOOTH.spec()),
+            )
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = 2,
+                userScrollEnabled = pagerEnabled,
+                flingBehavior = flingBehavior,
                 modifier = Modifier.fillMaxSize(),
-                label = "destination_content",
-            ) { isStudio ->
-                if (isStudio) {
-                    StudioScreen(
-                        availablePhotos = remember(uiState.sortedItems) {
-                            uiState.sortedItems.filterNot { it.isVideo }
-                        },
-                        onExported = { _, msg ->
-                            scope.launch { snackbarHostState.showSnackbar(msg) }
-                        },
-                        topContentPadding = headerContentHeight,
-                    )
-                } else {
-                    val pagerEnabled = !uiState.isSelectionMode &&
-                        activeCollection == null &&
-                        viewerState == null &&
-                        editingItem == null &&
-                        !searchOpen &&
-                        !showSettingsSheet
-                    val flingBehavior = PagerDefaults.flingBehavior(
-                        state = pagerState,
-                        snapAnimationSpec = GallerySprings.resolve(reducedMotion, RustTuning.SMOOTH.spec()),
-                    )
-                    HorizontalPager(
-                        state = pagerState,
-                        beyondViewportPageCount = 1,
-                        userScrollEnabled = pagerEnabled,
-                        flingBehavior = flingBehavior,
-                        modifier = Modifier.fillMaxSize(),
-                    ) { page ->
-                        if (page == 0) {
-                            val currentCol = activeCollection
-                            if (currentCol == null) {
-                                CollectionsScreen(
-                                    snapshot = collectionsSnapshot,
-                                    onOpenCollection = { activeCollection = it },
-                                    onCreateAlbum = { name ->
-                                        scope.launch {
-                                            app.collectionRepository.createAlbum(name)
-                                            snackbarHostState.showSnackbar("Created album \"$name\"")
-                                        }
-                                    },
-                                    listState = collectionsListState,
-                                    topContentPadding = headerContentHeight,
+            ) { page ->
+                when (page) {
+                    0 -> {
+                        TimelineScreen(
+                            uiState = uiState,
+                            onRequestPermissions = {
+                                permissionLauncher.launch(MediaPermissions.requiredPermissions())
+                            },
+                            onSetColumns = timelineViewModel::setColumnCount,
+                            onItemClick = { _, flatIndex ->
+                                viewerState = ActiveViewerState(
+                                    items = uiState.sortedItems,
+                                    initialIndex = flatIndex,
                                 )
-                            } else if (currentCol.id == CollectionId.Trash) {
-                                TrashScreen(
-                                    items = collectionsSnapshot.trashedItems,
-                                    onBack = { activeCollection = null },
-                                    onRestore = ::requestRestore,
-                                    onDeletePermanently = { requestPermanentDelete(listOf(it)) },
-                                    onEmptyTrash = { requestPermanentDelete(collectionsSnapshot.trashedItems) },
-                                    topContentPadding = headerContentHeight,
-                                )
-                            } else {
-                                val filtered = remember(currentCol, uiState.sortedItems, collectionsSnapshot.albumMediaMap) {
-                                    when (val cid = currentCol.id) {
-                                        CollectionId.Favorites -> uiState.sortedItems.filter { it.isFavorite }
-                                        CollectionId.Videos -> uiState.sortedItems.filter { it.isVideo }
-                                        CollectionId.Camera -> uiState.sortedItems.filter { CollectionRepository.isCamera(it) }
-                                        CollectionId.Screenshots -> uiState.sortedItems.filter { CollectionRepository.isScreenshot(it) }
-                                        CollectionId.WhatsApp -> uiState.sortedItems.filter { CollectionRepository.isWhatsApp(it) }
-                                        is CollectionId.Folder -> uiState.sortedItems.filter { it.bucketId == cid.bucketId }
-                                        is CollectionId.CustomAlbum -> {
-                                            val ids = collectionsSnapshot.albumMediaMap[cid.albumId].orEmpty()
-                                            uiState.sortedItems.filter { it.id in ids }
-                                        }
-                                        CollectionId.Trash -> emptyList()
+                            },
+                            onToggleSelection = timelineViewModel::toggleSelection,
+                            onRangeSelection = timelineViewModel::setRangeSelection,
+                            onTileCoordsUpdated = { id, coords -> thumbnailCoords[id] = coords },
+                            videoAutoplayEnabled = activeDestination == GalleryDestination.TIMELINE &&
+                                pagerState.settledPage == 0 &&
+                                !pagerState.isScrollInProgress &&
+                                viewerState == null &&
+                                editingItem == null &&
+                                !searchOpen &&
+                                !showSettingsSheet &&
+                                !uiState.isSelectionMode,
+                            gridState = timelineGridState,
+                            listState = timelineListState,
+                            topContentPadding = headerContentHeight,
+                        )
+                    }
+                    1 -> {
+                        val currentCol = activeCollection
+                        if (currentCol == null) {
+                            CollectionsScreen(
+                                snapshot = collectionsSnapshot,
+                                onOpenCollection = { activeCollection = it },
+                                onCreateAlbum = { name ->
+                                    scope.launch {
+                                        app.collectionRepository.createAlbum(name)
+                                        snackbarHostState.showSnackbar("Created album \"$name\"")
                                     }
-                                }
-                                CollectionDetailGrid(
-                                    items = filtered,
-                                    onBack = { activeCollection = null },
-                                    onItemClick = { idx ->
-                                        viewerState = ActiveViewerState(items = filtered, initialIndex = idx)
-                                    },
-                                    onCoordsUpdated = { id, coords -> thumbnailCoords[id] = coords },
-                                    topContentPadding = headerContentHeight,
-                                )
-                            }
+                                },
+                                listState = collectionsListState,
+                                topContentPadding = headerContentHeight,
+                            )
+                        } else if (currentCol.id == CollectionId.Trash) {
+                            TrashScreen(
+                                items = collectionsSnapshot.trashedItems,
+                                onBack = { activeCollection = null },
+                                onRestore = ::requestRestore,
+                                onDeletePermanently = { requestPermanentDelete(listOf(it)) },
+                                onEmptyTrash = { requestPermanentDelete(collectionsSnapshot.trashedItems) },
+                                topContentPadding = headerContentHeight,
+                            )
                         } else {
-                            TimelineScreen(
-                                uiState = uiState,
-                                onRequestPermissions = {
-                                    permissionLauncher.launch(MediaPermissions.requiredPermissions())
+                            val filtered = remember(currentCol, uiState.sortedItems, collectionsSnapshot.albumMediaMap) {
+                                when (val cid = currentCol.id) {
+                                    CollectionId.Favorites -> uiState.sortedItems.filter { it.isFavorite }
+                                    CollectionId.Videos -> uiState.sortedItems.filter { it.isVideo }
+                                    CollectionId.Camera -> uiState.sortedItems.filter { CollectionRepository.isCamera(it) }
+                                    CollectionId.Screenshots -> uiState.sortedItems.filter { CollectionRepository.isScreenshot(it) }
+                                    CollectionId.WhatsApp -> uiState.sortedItems.filter { CollectionRepository.isWhatsApp(it) }
+                                    is CollectionId.Folder -> uiState.sortedItems.filter { it.bucketId == cid.bucketId }
+                                    is CollectionId.CustomAlbum -> {
+                                        val ids = collectionsSnapshot.albumMediaMap[cid.albumId].orEmpty()
+                                        uiState.sortedItems.filter { it.id in ids }
+                                    }
+                                    CollectionId.Trash -> emptyList()
+                                }
+                            }
+                            CollectionDetailGrid(
+                                items = filtered,
+                                onBack = { activeCollection = null },
+                                onItemClick = { idx ->
+                                    viewerState = ActiveViewerState(items = filtered, initialIndex = idx)
                                 },
-                                onSetColumns = timelineViewModel::setColumnCount,
-                                onItemClick = { _, flatIndex ->
-                                    viewerState = ActiveViewerState(
-                                        items = uiState.sortedItems,
-                                        initialIndex = flatIndex,
-                                    )
-                                },
-                                onToggleSelection = timelineViewModel::toggleSelection,
-                                onRangeSelection = timelineViewModel::setRangeSelection,
-                                onTileCoordsUpdated = { id, coords -> thumbnailCoords[id] = coords },
-                                videoAutoplayEnabled = activeDestination == GalleryDestination.TIMELINE &&
-                                    pagerState.settledPage == 1 &&
-                                    !pagerState.isScrollInProgress &&
-                                    viewerState == null &&
-                                    editingItem == null &&
-                                    !searchOpen &&
-                                    !showSettingsSheet &&
-                                    !uiState.isSelectionMode,
-                                gridState = timelineGridState,
-                                listState = timelineListState,
+                                onCoordsUpdated = { id, coords -> thumbnailCoords[id] = coords },
                                 topContentPadding = headerContentHeight,
                             )
                         }
+                    }
+                    else -> {
+                        StudioScreen(
+                            availablePhotos = remember(uiState.sortedItems) {
+                                uiState.sortedItems.filterNot { it.isVideo }
+                            },
+                            onExported = { _, msg ->
+                                scope.launch { snackbarHostState.showSnackbar(msg) }
+                            },
+                            listState = studioListState,
+                            onActiveToolChanged = { tool -> studioToolActive = tool != StudioTool.NONE },
+                            topContentPadding = headerContentHeight,
+                        )
                     }
                 }
             }
@@ -682,23 +673,27 @@ private fun GalleryRoot(
                 selected = activeDestination,
                 visible = dockVisible,
                 onSelect = { dest ->
-                    val comingFromStudio = activeDestination == GalleryDestination.STUDIO
                     activeDestination = dest
                     activeCollection = null
                     dockVisible = true
-                    if (dest == GalleryDestination.COLLECTIONS || dest == GalleryDestination.TIMELINE) {
-                        val targetPage = if (dest == GalleryDestination.COLLECTIONS) 0 else 1
-                        scope.launch {
-                            if (reducedMotion || comingFromStudio) {
-                                pagerState.scrollToPage(targetPage)
-                            } else {
-                                pagerState.animateScrollToPage(
-                                    page = targetPage,
-                                    animationSpec = RustTuning.SMOOTH.spec(),
-                                )
-                            }
+                    val targetPage = when (dest) {
+                        GalleryDestination.TIMELINE -> 0
+                        GalleryDestination.COLLECTIONS -> 1
+                        GalleryDestination.STUDIO -> 2
+                    }
+                    scope.launch {
+                        if (reducedMotion) {
+                            pagerState.scrollToPage(targetPage)
+                        } else {
+                            pagerState.animateScrollToPage(
+                                page = targetPage,
+                                animationSpec = RustTuning.SMOOTH.spec(),
+                            )
                         }
                     }
+                },
+                pagerPositionProvider = {
+                    (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 2f)
                 },
                 onSearchClick = { searchOpen = true },
                 modifier = Modifier
