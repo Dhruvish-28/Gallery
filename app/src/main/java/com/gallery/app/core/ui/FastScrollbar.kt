@@ -47,8 +47,8 @@ import kotlin.math.roundToInt
  */
 @Composable
 fun FastScrollbar(
-    scrollFraction: Float,
-    isScrolling: Boolean,
+    scrollFractionProvider: () -> Float,
+    isScrollingProvider: () -> Boolean,
     totalItems: Int,
     pillLabelProvider: (Float) -> String,
     onScrubToFraction: (Float) -> Unit,
@@ -64,9 +64,10 @@ fun FastScrollbar(
     val surface = RustGlassSurface.glass(if (isDark) 1f else 0f)
 
     var isDragging by remember { mutableStateOf(false) }
-    var dragFraction by remember { mutableFloatStateOf(scrollFraction) }
+    var dragFraction by remember { mutableFloatStateOf(scrollFractionProvider()) }
     var keepVisible by remember { mutableStateOf(false) }
     var lastPillLabel by remember { mutableStateOf("") }
+    val isScrolling = isScrollingProvider()
 
     LaunchedEffect(isScrolling, isDragging) {
         if (isScrolling || isDragging) {
@@ -77,6 +78,7 @@ fun FastScrollbar(
         }
     }
 
+    val scrollFraction = scrollFractionProvider()
     val effectiveFraction = (if (isDragging) dragFraction else scrollFraction).coerceIn(0f, 1f)
     val thumbAlpha by animateFloatAsState(
         targetValue = if (keepVisible) 1f else 0f,

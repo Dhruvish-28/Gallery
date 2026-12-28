@@ -2,9 +2,11 @@ package com.gallery.app.feature.timeline
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
@@ -75,7 +77,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
-import coil3.request.allowRgb565
+import coil3.request.allowHardware
 import coil3.request.crossfade
 import coil3.size.Precision
 import coil3.size.Size
@@ -261,7 +263,7 @@ private fun TimelineMediaSurface(
         (configuration.screenWidthDp.toFloat() / targetSum).dp
     }
 
-    val isScrolling by remember(uiState.layoutMode) {
+    val isScrollingState = remember(uiState.layoutMode) {
         derivedStateOf {
             if (uiState.layoutMode == TimelineLayoutMode.GRID) {
                 gridState.isScrollInProgress
@@ -271,7 +273,7 @@ private fun TimelineMediaSurface(
         }
     }
 
-    val scrollFraction by remember(uiState.layoutMode, uiState.entries.size) {
+    val scrollFractionState = remember(uiState.layoutMode, uiState.entries.size) {
         derivedStateOf {
             val total = uiState.entries.size
             if (total <= 1) return@derivedStateOf 0f
@@ -302,9 +304,13 @@ private fun TimelineMediaSurface(
                     var committed = false
                     while (true) {
                         val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                        val pressedCount = event.changes.count { it.pressed }
+                        var pressedCount = 0
+                        val changes = event.changes
+                        for (i in changes.indices) {
+                            if (changes[i].pressed) pressedCount++
+                        }
                         if (pressedCount == 0) {
-                            pinchVisualScale = 1f
+                            if (pinchVisualScale != 1f) pinchVisualScale = 1f
                             break
                         }
                         if (pressedCount >= 2) {
@@ -319,7 +325,7 @@ private fun TimelineMediaSurface(
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     latestOnSetColumns(nextTier)
                                 }
-                                event.changes.forEach { it.consume() }
+                                for (i in changes.indices) changes[i].consume()
                             }
                         } else if (pinchVisualScale != 1f) {
                             pinchVisualScale = 1f
@@ -360,22 +366,31 @@ private fun TimelineMediaSurface(
                 scaleY = animatedPinchScale
             }
 
-        val startDragSelection: (MediaItem, Int) -> Unit = { item, flatIndex ->
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            val alreadySelected = item.id in latestSelectedIds
-            dragSelectMode = !alreadySelected
-            dragBaseSelection = latestSelectedIds
-            dragAnchorIndex = flatIndex
-            dragSelectActive = true
-            latestOnRangeSelection(flatIndex, flatIndex, latestSelectedIds, dragSelectMode)
+        val latestIsSelectionMode by rememberUpdatedState(uiState.isSelectionMode)
+        val latestOnItemClick by rememberUpdatedState(onItemClick)
+        val latestOnToggleSelection by rememberUpdatedState(onToggleSelection)
+        val latestOnTileBoundsUpdated by rememberUpdatedState(onTileBoundsUpdated)
+
+        val startDragSelection = remember {
+            { item: MediaItem, flatIndex: Int ->
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                val alreadySelected = item.id in latestSelectedIds
+                dragSelectMode = !alreadySelected
+                dragBaseSelection = latestSelectedIds
+                dragAnchorIndex = flatIndex
+                dragSelectActive = true
+                latestOnRangeSelection(flatIndex, flatIndex, latestSelectedIds, dragSelectMode)
+            }
         }
 
-        val handleTileClick: (MediaItem, Int) -> Unit = { item, flatIndex ->
-            if (uiState.isSelectionMode) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onToggleSelection(item.id)
-            } else {
-                onItemClick(item, flatIndex)
+        val handleTileClick = remember {
+            { item: MediaItem, flatIndex: Int ->
+                if (latestIsSelectionMode) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    latestOnToggleSelection(item.id)
+                } else {
+                    latestOnItemClick(item, flatIndex)
+                }
             }
         }
 
@@ -410,11 +425,6 @@ private fun TimelineMediaSurface(
                             DateSectionHeader(
                                 label = entry.header.label,
                                 count = entry.header.itemCount,
-                                modifier = Modifier.animateItem(
-                                    fadeInSpec = GallerySprings.resolve(reducedMotion, GallerySprings.standard()),
-                                    placementSpec = GallerySprings.resolve(reducedMotion, GallerySprings.pinchReflow()),
-                                    fadeOutSpec = GallerySprings.resolve(reducedMotion, GallerySprings.standard()),
-                                ),
                             )
                         }
                         is TimelineEntry.GridMedia -> {
@@ -427,17 +437,11 @@ private fun TimelineMediaSurface(
                                 showDurationLabel = uiState.columnCount <= 4,
                                 onBoundsChanged = { rect ->
                                     tileBounds[entry.flatIndex] = rect
-                                    onTileBoundsUpdated(entry.item.id, rect)
+                                    latestOnTileBoundsUpdated(entry.item.id, rect)
                                 },
                                 onClick = { handleTileClick(entry.item, entry.flatIndex) },
                                 onLongClick = { startDragSelection(entry.item, entry.flatIndex) },
-                                modifier = Modifier
-                                    .aspectRatio(1f)
-                                    .animateItem(
-                                        fadeInSpec = GallerySprings.resolve(reducedMotion, GallerySprings.standard()),
-                                        placementSpec = GallerySprings.resolve(reducedMotion, GallerySprings.pinchReflow()),
-                                        fadeOutSpec = GallerySprings.resolve(reducedMotion, GallerySprings.standard()),
-                                    ),
+                                modifier = Modifier.aspectRatio(1f),
                             )
                         }
                         is TimelineEntry.MosaicRow -> Unit
@@ -504,10 +508,10 @@ private fun TimelineMediaSurface(
             }
         }
 
-        // Fast scrollbar with date pill
+        // Fast scrollbar with date pill (deferred state reads so grid does not recompose on scroll)
         FastScrollbar(
-            scrollFraction = scrollFraction,
-            isScrolling = isScrolling,
+            scrollFractionProvider = { scrollFractionState.value },
+            isScrollingProvider = { isScrollingState.value },
             totalItems = uiState.entries.size,
             pillLabelProvider = { fraction ->
                 val list = latestEntries
@@ -571,6 +575,7 @@ private fun DateSectionHeader(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MediaGridTile(
     item: MediaItem,
@@ -586,24 +591,33 @@ private fun MediaGridTile(
     val reducedMotion = LocalReducedMotion.current
     val context = LocalContext.current
 
-    val imageScale by animateFloatAsState(
-        targetValue = if (selected) 0.87f else 1f,
-        animationSpec = GallerySprings.resolve(reducedMotion, GallerySprings.selectionScale()),
-        label = "tile_select_scale",
-    )
-    val checkScale by animateFloatAsState(
-        targetValue = if (selected) 1f else 0f,
-        animationSpec = GallerySprings.resolve(reducedMotion, GallerySprings.checkmarkPop()),
-        label = "tile_check_scale",
-    )
+    // Avoid allocating two Animatables per tile during normal high-speed scrolling
+    val imageScale = if (showCheckBadge) {
+        animateFloatAsState(
+            targetValue = if (selected) 0.87f else 1f,
+            animationSpec = GallerySprings.resolve(reducedMotion, GallerySprings.selectionScale()),
+            label = "tile_select_scale",
+        ).value
+    } else {
+        1f
+    }
+    val checkScale = if (showCheckBadge) {
+        animateFloatAsState(
+            targetValue = if (selected) 1f else 0f,
+            animationSpec = GallerySprings.resolve(reducedMotion, GallerySprings.checkmarkPop()),
+            label = "tile_check_scale",
+        ).value
+    } else {
+        0f
+    }
     val cornerDp = if (selected) 10.dp else 0.dp
 
-    val imageRequest = remember(item.contentUri, thumbnailPx) {
+    val imageRequest = remember(item.id, thumbnailPx) {
         ImageRequest.Builder(context)
             .data(item.contentUri)
             .size(Size(thumbnailPx, thumbnailPx))
             .precision(Precision.INEXACT)
-            .allowRgb565(true)
+            .allowHardware(true)
             .crossfade(false)
             .memoryCacheKey("thumb_${item.id}_$thumbnailPx")
             .build()
@@ -613,11 +627,9 @@ private fun MediaGridTile(
         modifier = modifier
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .onGloballyPositioned { coords -> onBoundsChanged(coords.boundsInRoot()) }
-            .galleryPressScale(
-                pressedScale = 0.96f,
-                withHaptics = false,
-                onLongClick = onLongClick,
+            .combinedClickable(
                 onClick = onClick,
+                onLongClick = onLongClick,
             ),
     ) {
         Box(

@@ -11,6 +11,8 @@ import coil3.disk.directory
 import coil3.gif.AnimatedImageDecoder
 import coil3.gif.GifDecoder
 import coil3.memory.MemoryCache
+import coil3.request.CachePolicy
+import coil3.request.allowHardware
 import coil3.request.crossfade
 import coil3.video.VideoFrameDecoder
 import com.gallery.app.data.db.GalleryDatabase
@@ -19,6 +21,7 @@ import com.gallery.app.data.repository.CollectionRepository
 import com.gallery.app.data.repository.MediaRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
@@ -67,7 +70,10 @@ class GalleryApp : Application(), SingletonImageLoader.Factory {
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun newImageLoader(context: PlatformContext): ImageLoader {
+        // Bound parallel decoding so fast flings don't saturate CPU cores or stall UI frames
+        val decoderDispatcher = Dispatchers.IO.limitedParallelism(4)
         return ImageLoader.Builder(context)
             .components {
                 add(VideoFrameDecoder.Factory())
@@ -77,6 +83,10 @@ class GalleryApp : Application(), SingletonImageLoader.Factory {
                     add(GifDecoder.Factory())
                 }
             }
+            .decoderCoroutineContext(decoderDispatcher)
+            .allowHardware(true)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.ENABLED)
             .memoryCache {
                 MemoryCache.Builder()
                     .maxSizePercent(context, percent = 0.28)

@@ -12,6 +12,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
@@ -284,9 +285,15 @@ fun Modifier.rustGlass(
     elevationOverride: Dp? = null,
 ): Modifier = composed {
     val settings = LocalRustGlassSettings.current
-    val face = LiquidGlass.faceColor(material, isDark, settings, tintOverride)
-    val rimBrush = LiquidGlass.specularRimBrush(material, isDark, settings.increaseContrast)
-    val outerBrush = LiquidGlass.outerDarkLineBrush(material, isDark, settings.increaseContrast)
+    val face = remember(material, isDark, settings.tintAmount, settings.reduceTransparency, tintOverride) {
+        LiquidGlass.faceColor(material, isDark, settings, tintOverride)
+    }
+    val rimBrush = remember(material, isDark, settings.increaseContrast) {
+        LiquidGlass.specularRimBrush(material, isDark, settings.increaseContrast)
+    }
+    val outerBrush = remember(material, isDark, settings.increaseContrast) {
+        LiquidGlass.outerDarkLineBrush(material, isDark, settings.increaseContrast)
+    }
     val borderW = if (settings.increaseContrast) 1.35.dp else 1.0.dp
 
     // IMPORTANT: Do NOT use Compose Modifier.shadow() on translucent glass — Compose draws
@@ -427,7 +434,7 @@ fun RustGlassBackdrop(
     val isDark = LocalIsDarkTheme.current
     val wallpaper = settings.wallpaper
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize().graphicsLayer()) {
         when (wallpaper) {
             RustGlassWallpaper.AURORA -> {
                 Box(

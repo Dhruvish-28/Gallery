@@ -52,7 +52,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,19 +62,27 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.request.crossfade
+import coil3.size.Precision
+import coil3.size.Size
 import com.gallery.app.core.designsystem.GalleryTheme
 import com.gallery.app.core.designsystem.LocalIsDarkTheme
 import com.gallery.app.core.designsystem.RustGlassBackdrop
@@ -143,7 +150,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Requests the highest supported display refresh rate (e.g., 120Hz) for fluid spring motion.
+     * Requests the highest supported display refresh rate (e.g., 120Hz) matching the active
+     * display resolution so LTPO/multi-res phones accept the mode without switching resolution.
      */
     private fun preferHighestRefreshRate() {
         try {
@@ -153,11 +161,24 @@ class MainActivity : ComponentActivity() {
                 @Suppress("DEPRECATION")
                 windowManager.defaultDisplay
             }
-            val bestMode = currentDisplay?.supportedModes
-                ?.maxByOrNull { it.refreshRate }
+            val activeMode = currentDisplay?.mode
+            val modes = currentDisplay?.supportedModes.orEmpty()
+            val matchingResModes = if (activeMode != null) {
+                modes.filter {
+                    it.physicalWidth == activeMode.physicalWidth &&
+                        it.physicalHeight == activeMode.physicalHeight
+                }
+            } else {
+                modes.toList()
+            }
+            val bestMode = (if (matchingResModes.isNotEmpty()) matchingResModes else modes.toList())
+                .maxByOrNull { it.refreshRate }
             if (bestMode != null) {
                 window.attributes = window.attributes.apply {
                     preferredDisplayModeId = bestMode.modeId
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        preferredRefreshRate = bestMode.refreshRate
+                    }
                 }
             }
         } catch (_: Throwable) {
@@ -204,8 +225,8 @@ private fun GalleryRoot(
     var showAddToAlbumDialog by remember { mutableStateOf(false) }
     var dockVisible by remember { mutableStateOf(true) }
 
-    // Live root bounds of visible thumbnails for shared-element open/close transitions
-    val thumbnailBounds = remember { mutableStateMapOf<Long, Rect>() }
+    // Non-snapshot map so onGloballyPositioned during scroll never triggers Compose recompositions
+    val thumbnailBounds = remember { HashMap<Long, Rect>(128) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
@@ -374,6 +395,7 @@ private fun GalleryRoot(
                     requestTrash(timelineViewModel.getSelectedItems())
                 },
                 onOpenSettings = { showSettingsSheet = true },
+                modifier = Modifier.graphicsLayer(),
             )
 
             AnimatedContent(
@@ -511,7 +533,8 @@ private fun GalleryRoot(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = 16.dp),
+                    .padding(bottom = 16.dp)
+                    .graphicsLayer(),
             )
         }
 
@@ -628,6 +651,15 @@ private fun CollectionDetailGrid(
     onBoundsUpdated: (Long, Rect) -> Unit,
 ) {
     val isDark = rememberIsDarkTheme()
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
+    val gapPx = with(density) { 2.dp.toPx() }
+    val thumbnailPx = remember(screenWidthPx) {
+        ((screenWidthPx - gapPx * 2f) / 3f).toInt().coerceIn(96, 512)
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -655,8 +687,18 @@ private fun CollectionDetailGrid(
             modifier = Modifier.weight(1f),
         ) {
             itemsIndexed(items = items, key = { _, item -> item.id }) { idx, item ->
+                val request = remember(item.id, thumbnailPx) {
+                    ImageRequest.Builder(context)
+                        .data(item.contentUri)
+                        .size(Size(thumbnailPx, thumbnailPx))
+                        .precision(Precision.INEXACT)
+                        .allowHardware(true)
+                        .crossfade(false)
+                        .memoryCacheKey("thumb_${item.id}_$thumbnailPx")
+                        .build()
+                }
                 AsyncImage(
-                    model = item.contentUri,
+                    model = request,
                     contentDescription = item.displayName,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
