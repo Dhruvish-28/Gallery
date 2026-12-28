@@ -15,6 +15,8 @@ import coil3.request.CachePolicy
 import coil3.request.allowHardware
 import coil3.request.crossfade
 import coil3.video.VideoFrameDecoder
+import com.gallery.app.core.designsystem.RustGlassSettings
+import com.gallery.app.core.designsystem.RustGlassSettingsStore
 import com.gallery.app.data.db.GalleryDatabase
 import com.gallery.app.data.mediastore.MediaStoreDataSource
 import com.gallery.app.data.repository.CollectionRepository
@@ -41,6 +43,15 @@ class GalleryApp : Application(), SingletonImageLoader.Factory {
     lateinit var collectionRepository: CollectionRepository
         private set
 
+    @Volatile
+    var cachedSettings: RustGlassSettings = RustGlassSettings()
+        private set
+
+    fun updateCachedSettings(updated: RustGlassSettings) {
+        cachedSettings = updated
+        RustGlassSettingsStore.save(this, updated)
+    }
+
     override fun onCreate() {
         super.onCreate()
         if (BuildConfig.DEBUG) {
@@ -53,6 +64,7 @@ class GalleryApp : Application(), SingletonImageLoader.Factory {
                     .build(),
             )
         }
+        cachedSettings = RustGlassSettingsStore.load(this)
         database = GalleryDatabase.getInstance(this)
         mediaStoreDataSource = MediaStoreDataSource(this)
         mediaRepository = MediaRepository(

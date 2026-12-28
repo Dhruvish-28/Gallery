@@ -25,7 +25,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import android.os.Build
 import com.gallery.app.core.designsystem.GalleryPalette
 import com.gallery.app.core.designsystem.LocalIsDarkTheme
 import com.gallery.app.core.designsystem.LocalSurface
@@ -34,6 +37,7 @@ import com.gallery.app.core.designsystem.RustGlassSurface
 import com.gallery.app.core.designsystem.RustGlassWallpaper
 import com.gallery.app.core.designsystem.squircle
 import com.gallery.app.core.icons.GalleryIcons
+import com.gallery.app.data.mediastore.MediaPermissions
 import com.gallery.app.domain.model.ThemeMode
 
 /**
@@ -182,6 +186,38 @@ fun GlassSettingsSheet(
                                 checked = settings.increaseContrast,
                                 onCheckedChange = { onSettingsChange(settings.copy(increaseContrast = it)) },
                             )
+                        }
+                    }
+                }
+
+                // Android 12+ Media Management (one-tap delete & move without popup dialogs)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val context = LocalContext.current
+                    val manageGranted = MediaPermissions.canManageMedia(context)
+                    RustContentCard {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    MediaPermissions.createManageMediaSettingsIntent(context)?.let { intent ->
+                                        try {
+                                            context.startActivity(intent)
+                                        } catch (_: Throwable) {
+                                        }
+                                    }
+                                },
+                        ) {
+                            RustSettingsRow(
+                                title = "One-tap delete & move",
+                                icon = GalleryIcons.Delete,
+                                iconTint = GalleryPalette.Red,
+                            ) {
+                                Text(
+                                    text = if (manageGranted) "Granted" else "Enable",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (manageGranted) GalleryPalette.Green else settings.accent,
+                                )
+                            }
                         }
                     }
                 }

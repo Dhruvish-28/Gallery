@@ -152,10 +152,10 @@ class MainActivity : ComponentActivity() {
         val viewModelFactory = TimelineViewModel.Factory(app.mediaRepository)
 
         setContent {
-            var glassSettings by remember { mutableStateOf(RustGlassSettingsStore.load(this)) }
+            var glassSettings by remember { mutableStateOf(app.cachedSettings) }
             val updateSettings: (RustGlassSettings) -> Unit = { updated ->
                 glassSettings = updated
-                RustGlassSettingsStore.save(this, updated)
+                app.updateCachedSettings(updated)
             }
 
             GalleryTheme(settings = glassSettings) {
@@ -673,33 +673,34 @@ private fun GalleryRoot(
                                 )
                             }
                             Column(modifier = Modifier.fillMaxSize().padding(top = headerContentHeight)) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                // Hide back/count row during selection so photos get maximum vertical space
+                                AnimatedVisibility(
+                                    visible = !albumInSelection,
+                                    enter = fadeIn(GallerySprings.resolve(reducedMotion, RustTuning.SNAP.spec())),
+                                    exit = fadeOut(GallerySprings.resolve(reducedMotion, RustTuning.SNAP.spec())),
                                 ) {
-                                    Box(
+                                    Row(
                                         modifier = Modifier
-                                            .size(38.dp)
-                                            .liquidGlass(CircleShape, isDark = rememberIsDarkTheme(), elevation = 6.dp)
-                                            .clickable {
-                                                if (albumSelectedIds.isNotEmpty()) {
-                                                    albumSelectedIds = emptySet()
-                                                } else {
-                                                    activeCollection = null
-                                                }
-                                            },
-                                        contentAlignment = Alignment.Center,
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Icon(GalleryIcons.ArrowBack, contentDescription = "Back", modifier = Modifier.size(18.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .liquidGlass(CircleShape, isDark = rememberIsDarkTheme(), elevation = 6.dp)
+                                                .clickable { activeCollection = null },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(GalleryIcons.ArrowBack, contentDescription = "Back", modifier = Modifier.size(18.dp))
+                                        }
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Text(
+                                            text = "${activeAlbumItems.size} items",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
                                     }
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = "${activeAlbumItems.size} items",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
                                 }
                                 TimelineMediaSurface(
                                     uiState = albumUiState,
@@ -1034,10 +1035,16 @@ private fun GalleryRoot(
         }
     }
 
+    val isDarkDialog = rememberIsDarkTheme()
+    val dialogContainer = if (isDarkDialog) com.gallery.app.core.designsystem.GalleryPalette.DarkOpaqueSheet else Color.White
+    val dialogShape = com.gallery.app.core.designsystem.squircle(30.dp)
+
     // One-time explanation dialog for Android 12+ Media Management (no Device Admin)
     pendingManageMediaItems?.let { itemsToTrash ->
         AlertDialog(
             onDismissRequest = { pendingManageMediaItems = null },
+            containerColor = dialogContainer,
+            shape = dialogShape,
             title = { Text("Enable one-tap delete?") },
             text = {
                 Text(
@@ -1100,12 +1107,28 @@ private fun GalleryRoot(
                     val result = MediaStoreOps.moveMediaToFolder(context, selectedItems, targetRelPath)
                     clearActiveSelection()
                     timelineViewModel.refreshMedia()
-                    val msg = when {
-                        result.failedItems.isEmpty() -> "Moved ${result.movedItems.size} item(s) to $targetTitle"
-                        result.movedItems.isEmpty() -> "Couldn't move items to $targetTitle (grant Media management in Settings)"
-                        else -> "Moved ${result.movedItems.size}; ${result.failedItems.size} skipped"
+                    when {
+                        result.failedItems.isEmpty() ->
+                            snackbarHostState.showSnackbar("Moved ${result.movedItems.size} item(s) to $targetTitle")
+                        result.movedItems.isEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                            val res = snackbarHostState.showSnackbar(
+                                message = "Grant Media management to move files directly",
+                                actionLabel = "Settings",
+                            )
+                            if (res == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                                MediaPermissions.createManageMediaSettingsIntent(context)?.let { intent ->
+                                    try {
+                                        context.startActivity(intent)
+                                    } catch (_: Throwable) {
+                                    }
+                                }
+                            }
+                        }
+                        result.movedItems.isEmpty() ->
+                            snackbarHostState.showSnackbar("Couldn't move items to $targetTitle")
+                        else ->
+                            snackbarHostState.showSnackbar("Moved ${result.movedItems.size}; ${result.failedItems.size} skipped")
                     }
-                    snackbarHostState.showSnackbar(msg)
                 } else {
                     val copiedCount = MediaStoreOps.copyMediaToFolder(context, selectedItems, targetRelPath)
                     clearActiveSelection()
@@ -1120,6 +1143,8 @@ private fun GalleryRoot(
 
         AlertDialog(
             onDismissRequest = { albumActionMode = null },
+            containerColor = dialogContainer,
+            shape = dialogShape,
             title = { Text(if (isMove) "Move to folder" else "Copy to folder") },
             text = {
                 androidx.compose.foundation.lazy.LazyColumn(
@@ -1289,6 +1314,8 @@ private fun GalleryRoot(
         val folders = selectedList.map { it.bucketName }.distinct().joinToString(", ")
         AlertDialog(
             onDismissRequest = { detailsDialogItems = null },
+            containerColor = dialogContainer,
+            shape = dialogShape,
             title = {
                 Text(if (selectedList.size == 1) selectedList.first().displayName else "${selectedList.size} items")
             },

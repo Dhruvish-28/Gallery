@@ -215,10 +215,16 @@ fun FloatingDock(
                                 .padding(horizontal = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            val shareTint = if (isDark && settings.accent == GalleryPalette.Blue) {
+                                Color(0xFF4DA6FF)
+                            } else {
+                                settings.accent
+                            }
+                            val deleteTint = if (isDark) Color(0xFFFF6961) else GalleryPalette.Red
                             DockActionItem(
                                 icon = GalleryIcons.Share,
                                 label = "Share",
-                                tint = settings.accent,
+                                tint = shareTint,
                                 onClick = { onShareSelected?.invoke() },
                                 modifier = Modifier.weight(1f),
                             )
@@ -232,7 +238,7 @@ fun FloatingDock(
                             DockActionItem(
                                 icon = GalleryIcons.Delete,
                                 label = "Delete",
-                                tint = GalleryPalette.Red,
+                                tint = deleteTint,
                                 onClick = { onDeleteSelected?.invoke() },
                                 modifier = Modifier.weight(1f),
                             )
