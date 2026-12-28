@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Original geometric gallery motif: overlapping warm amber & off-white horizon frames -->
+    <path
+        android:fillColor="#F2AC3E"
+        android:pathData="M34,36 C34,31.58 37.58,28 42,28 L66,28 C70.42,28 74,31.58 74,36 L74,60 C74,64.42 70.42,68 66,68 L42,68 C37.58,68 34,64.42 34,60 Z"
+        android:fillAlpha="0.32" />
+    <path
+        android:fillColor="#F6F5F1"
+        android:pathData="M28,44 C28,39.58 31.58,36 36,36 L68,36 C72.42,36 76,39.58 76,44 L76,72 C76,76.42 72.42,80 68,80 L36,80 C31.58,80 28,76.42 28,72 Z" />
+    <path
+        android:fillColor="#D48212"
+        android:pathData="M44,50 A5.5,5.5 0 1,1 43.99,50 Z" />
+    <path
+        android:fillColor="#1A1A18"
+        android:pathData="M28,67 L42,54 L54,66 L61,59 L76,72 C76,76.42 72.42,80 68,80 L36,80 C31.58,80 28,76.42 28,72 Z" />
+</vector>

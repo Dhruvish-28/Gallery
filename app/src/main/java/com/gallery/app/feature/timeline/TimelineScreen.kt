@@ -1,0 +1,857 @@
+package com.gallery.app.feature.timeline
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.allowRgb565
+import coil3.request.crossfade
+import coil3.size.Precision
+import coil3.size.Size
+import com.gallery.app.core.designsystem.GalleryPalette
+import com.gallery.app.core.designsystem.liquidGlass
+import com.gallery.app.core.designsystem.rememberIsDarkTheme
+import com.gallery.app.core.icons.GalleryIcons
+import com.gallery.app.core.motion.GallerySprings
+import com.gallery.app.core.motion.LocalReducedMotion
+import com.gallery.app.core.motion.galleryPressScale
+import com.gallery.app.core.ui.FastScrollbar
+import com.gallery.app.domain.model.MediaAccessState
+import com.gallery.app.domain.model.MediaItem
+import com.gallery.app.domain.model.TimelineColumns
+import com.gallery.app.domain.model.TimelineEntry
+import com.gallery.app.domain.model.TimelineLayoutMode
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@Composable
+fun TimelineScreen(
+    uiState: TimelineUiState,
+    onRequestPermissions: () -> Unit,
+    onSetColumns: (Int) -> Unit,
+    onItemClick: (MediaItem, Int) -> Unit,
+    onToggleSelection: (Long) -> Unit,
+    onRangeSelection: (anchorIndex: Int, currentIndex: Int, baseSelection: Set<Long>, select: Boolean) -> Unit,
+    onTileBoundsUpdated: (mediaId: Long, rect: Rect) -> Unit = { _, _ -> },
+    modifier: Modifier = Modifier,
+) {
+    when (uiState.accessState) {
+        MediaAccessState.CHECKING -> {
+            Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        MediaAccessState.DENIED -> {
+            PermissionOnboardingView(
+                onRequestPermissions = onRequestPermissions,
+                modifier = modifier,
+            )
+        }
+        MediaAccessState.GRANTED_PARTIAL,
+        MediaAccessState.GRANTED_FULL,
+        -> {
+            Column(modifier = modifier.fillMaxSize()) {
+                if (uiState.accessState == MediaAccessState.GRANTED_PARTIAL) {
+                    PartialAccessBanner(onManageAccess = onRequestPermissions)
+                }
+
+                when {
+                    uiState.isLoading && uiState.entries.isEmpty() -> {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    uiState.errorMessage != null && uiState.entries.isEmpty() -> {
+                        EmptyTimelineView(
+                            title = "Could not load library",
+                            body = uiState.errorMessage,
+                            actionLabel = "Retry",
+                            onAction = onRequestPermissions,
+                        )
+                    }
+                    uiState.entries.isEmpty() -> {
+                        EmptyTimelineView(
+                            title = "No photos or videos yet",
+                            body = "Media saved on this device will appear here automatically, grouped by date.",
+                        )
+                    }
+                    else -> {
+                        TimelineMediaSurface(
+                            uiState = uiState,
+                            onSetColumns = onSetColumns,
+                            onItemClick = onItemClick,
+                            onToggleSelection = onToggleSelection,
+                            onRangeSelection = onRangeSelection,
+                            onTileBoundsUpdated = onTileBoundsUpdated,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimelineMediaSurface(
+    uiState: TimelineUiState,
+    onSetColumns: (Int) -> Unit,
+    onItemClick: (MediaItem, Int) -> Unit,
+    onToggleSelection: (Long) -> Unit,
+    onRangeSelection: (anchorIndex: Int, currentIndex: Int, baseSelection: Set<Long>, select: Boolean) -> Unit,
+    onTileBoundsUpdated: (mediaId: Long, rect: Rect) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val reducedMotion = LocalReducedMotion.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+
+    val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
+
+    // Live pinch zoom visual feedback before snapping to next column tier (3 / 4 / 6)
+    var pinchVisualScale by remember { mutableFloatStateOf(1f) }
+    val animatedPinchScale by animateFloatAsState(
+        targetValue = pinchVisualScale,
+        animationSpec = GallerySprings.resolve(reducedMotion, GallerySprings.pinchReflow()),
+        label = "pinch_reflow_scale",
+    )
+
+    val latestColumnCount by rememberUpdatedState(uiState.columnCount)
+    val latestOnSetColumns by rememberUpdatedState(onSetColumns)
+
+    // Drag multi-select state mapped by tile bounds in root coordinates
+    val tileBounds = remember { HashMap<Int, Rect>(128) }
+    var dragSelectActive by remember { mutableStateOf(false) }
+    var dragAnchorIndex by remember { mutableStateOf(-1) }
+    var dragBaseSelection by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var dragSelectMode by remember { mutableStateOf(true) }
+    var dragPointerRootY by remember { mutableFloatStateOf(0f) }
+    var containerBounds by remember { mutableStateOf(Rect.Zero) }
+
+    val latestEntries by rememberUpdatedState(uiState.entries)
+    val latestSelectedIds by rememberUpdatedState(uiState.selectedIds)
+    val latestOnRangeSelection by rememberUpdatedState(onRangeSelection)
+
+    // Edge auto-scroll while dragging near top or bottom of viewport
+    LaunchedEffect(dragSelectActive) {
+        if (!dragSelectActive) return@LaunchedEffect
+        val edgeThresholdPx = with(density) { 64.dp.toPx() }
+        val maxStepPx = with(density) { 18.dp.toPx() }
+        while (dragSelectActive) {
+            val top = containerBounds.top
+            val bottom = containerBounds.bottom
+            val delta = when {
+                dragPointerRootY < top + edgeThresholdPx && top < bottom -> {
+                    val ratio = ((top + edgeThresholdPx - dragPointerRootY) / edgeThresholdPx).coerceIn(0f, 1f)
+                    -maxStepPx * ratio
+                }
+                dragPointerRootY > bottom - edgeThresholdPx && top < bottom -> {
+                    val ratio = ((dragPointerRootY - (bottom - edgeThresholdPx)) / edgeThresholdPx).coerceIn(0f, 1f)
+                    maxStepPx * ratio
+                }
+                else -> 0f
+            }
+            if (delta != 0f) {
+                if (uiState.layoutMode == TimelineLayoutMode.GRID) {
+                    gridState.scrollBy(delta)
+                } else {
+                    listState.scrollBy(delta)
+                }
+            }
+            delay(16L)
+        }
+    }
+
+    val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
+    val gapPx = with(density) { 2.dp.toPx() }
+    val thumbnailPx = remember(uiState.columnCount, screenWidthPx) {
+        ((screenWidthPx - gapPx * (uiState.columnCount - 1)) / uiState.columnCount)
+            .toInt()
+            .coerceIn(96, 512)
+    }
+
+    val baseMosaicRowHeightDp = remember(uiState.columnCount, configuration.screenWidthDp) {
+        val targetSum = when {
+            uiState.columnCount <= 3 -> 3.05f
+            uiState.columnCount == 4 -> 4.15f
+            else -> 5.8f
+        }
+        (configuration.screenWidthDp.toFloat() / targetSum).dp
+    }
+
+    val isScrolling by remember(uiState.layoutMode) {
+        derivedStateOf {
+            if (uiState.layoutMode == TimelineLayoutMode.GRID) {
+                gridState.isScrollInProgress
+            } else {
+                listState.isScrollInProgress
+            }
+        }
+    }
+
+    val scrollFraction by remember(uiState.layoutMode, uiState.entries.size) {
+        derivedStateOf {
+            val total = uiState.entries.size
+            if (total <= 1) return@derivedStateOf 0f
+            val first = if (uiState.layoutMode == TimelineLayoutMode.GRID) {
+                gridState.firstVisibleItemIndex
+            } else {
+                listState.firstVisibleItemIndex
+            }
+            val visibleCount = if (uiState.layoutMode == TimelineLayoutMode.GRID) {
+                gridState.layoutInfo.visibleItemsInfo.size
+            } else {
+                listState.layoutInfo.visibleItemsInfo.size
+            }
+            val maxFirst = (total - visibleCount).coerceAtLeast(1)
+            (first.toFloat() / maxFirst.toFloat()).coerceIn(0f, 1f)
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords -> containerBounds = coords.boundsInRoot() }
+            // Pinch-to-reflow detector using Initial pass only when 2+ pointers are down
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    var cumulativeZoom = 1f
+                    var committed = false
+                    while (true) {
+                        val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                        val pressedCount = event.changes.count { it.pressed }
+                        if (pressedCount == 0) {
+                            pinchVisualScale = 1f
+                            break
+                        }
+                        if (pressedCount >= 2) {
+                            val zoom = event.calculateZoom()
+                            if (zoom != 1f && !committed) {
+                                cumulativeZoom *= zoom
+                                pinchVisualScale = cumulativeZoom.coerceIn(0.84f, 1.18f)
+                                val nextTier = TimelineColumns.nextDensity(latestColumnCount, cumulativeZoom)
+                                if (nextTier != latestColumnCount) {
+                                    committed = true
+                                    pinchVisualScale = 1f
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    latestOnSetColumns(nextTier)
+                                }
+                                event.changes.forEach { it.consume() }
+                            }
+                        } else if (pinchVisualScale != 1f) {
+                            pinchVisualScale = 1f
+                        }
+                    }
+                }
+            }
+            // Drag-to-range-select gesture once active via long-press
+            .pointerInput(dragSelectActive) {
+                if (!dragSelectActive) return@pointerInput
+                awaitEachGesture {
+                    while (true) {
+                        val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull() ?: break
+                        if (!change.pressed) {
+                            dragSelectActive = false
+                            break
+                        }
+                        val rootPos = Offset(
+                            x = containerBounds.left + change.position.x,
+                            y = containerBounds.top + change.position.y,
+                        )
+                        dragPointerRootY = rootPos.y
+                        val hitIndex = findTileIndexAt(tileBounds, rootPos)
+                        if (hitIndex != null && dragAnchorIndex >= 0) {
+                            latestOnRangeSelection(dragAnchorIndex, hitIndex, dragBaseSelection, dragSelectMode)
+                        }
+                        change.consume()
+                    }
+                }
+            },
+    ) {
+        val bottomDockClearance = 104.dp
+        val contentModifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                scaleX = animatedPinchScale
+                scaleY = animatedPinchScale
+            }
+
+        val startDragSelection: (MediaItem, Int) -> Unit = { item, flatIndex ->
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            val alreadySelected = item.id in latestSelectedIds
+            dragSelectMode = !alreadySelected
+            dragBaseSelection = latestSelectedIds
+            dragAnchorIndex = flatIndex
+            dragSelectActive = true
+            latestOnRangeSelection(flatIndex, flatIndex, latestSelectedIds, dragSelectMode)
+        }
+
+        val handleTileClick: (MediaItem, Int) -> Unit = { item, flatIndex ->
+            if (uiState.isSelectionMode) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onToggleSelection(item.id)
+            } else {
+                onItemClick(item, flatIndex)
+            }
+        }
+
+        if (uiState.layoutMode == TimelineLayoutMode.GRID) {
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Fixed(uiState.columnCount),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                contentPadding = PaddingValues(bottom = bottomDockClearance),
+                modifier = contentModifier,
+            ) {
+                items(
+                    items = uiState.entries,
+                    key = { it.stableKey },
+                    contentType = { entry ->
+                        when (entry) {
+                            is TimelineEntry.Header -> "header"
+                            is TimelineEntry.GridMedia -> if (entry.item.isVideo) "video" else "image"
+                            is TimelineEntry.MosaicRow -> "mosaic"
+                        }
+                    },
+                    span = { entry ->
+                        when (entry) {
+                            is TimelineEntry.Header -> GridItemSpan(maxLineSpan)
+                            else -> GridItemSpan(1)
+                        }
+                    },
+                ) { entry ->
+                    when (entry) {
+                        is TimelineEntry.Header -> {
+                            DateSectionHeader(
+                                label = entry.header.label,
+                                count = entry.header.itemCount,
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = GallerySprings.resolve(reducedMotion, GallerySprings.standard()),
+                                    placementSpec = GallerySprings.resolve(reducedMotion, GallerySprings.pinchReflow()),
+                                    fadeOutSpec = GallerySprings.resolve(reducedMotion, GallerySprings.standard()),
+                                ),
+                            )
+                        }
+                        is TimelineEntry.GridMedia -> {
+                            val selected = entry.item.id in uiState.selectedIds
+                            MediaGridTile(
+                                item = entry.item,
+                                thumbnailPx = thumbnailPx,
+                                selected = selected,
+                                showCheckBadge = uiState.isSelectionMode,
+                                showDurationLabel = uiState.columnCount <= 4,
+                                onBoundsChanged = { rect ->
+                                    tileBounds[entry.flatIndex] = rect
+                                    onTileBoundsUpdated(entry.item.id, rect)
+                                },
+                                onClick = { handleTileClick(entry.item, entry.flatIndex) },
+                                onLongClick = { startDragSelection(entry.item, entry.flatIndex) },
+                                modifier = Modifier
+                                    .aspectRatio(1f)
+                                    .animateItem(
+                                        fadeInSpec = GallerySprings.resolve(reducedMotion, GallerySprings.standard()),
+                                        placementSpec = GallerySprings.resolve(reducedMotion, GallerySprings.pinchReflow()),
+                                        fadeOutSpec = GallerySprings.resolve(reducedMotion, GallerySprings.standard()),
+                                    ),
+                            )
+                        }
+                        is TimelineEntry.MosaicRow -> Unit
+                    }
+                }
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                contentPadding = PaddingValues(bottom = bottomDockClearance),
+                modifier = contentModifier,
+            ) {
+                items(
+                    items = uiState.entries,
+                    key = { it.stableKey },
+                    contentType = { entry ->
+                        when (entry) {
+                            is TimelineEntry.Header -> "header"
+                            is TimelineEntry.MosaicRow -> "mosaic_row"
+                            is TimelineEntry.GridMedia -> "grid_media"
+                        }
+                    },
+                ) { entry ->
+                    when (entry) {
+                        is TimelineEntry.Header -> {
+                            DateSectionHeader(
+                                label = entry.header.label,
+                                count = entry.header.itemCount,
+                            )
+                        }
+                        is TimelineEntry.MosaicRow -> {
+                            val rowHeight = baseMosaicRowHeightDp * entry.heightFactor
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(rowHeight),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                entry.tiles.forEach { tile ->
+                                    val selected = tile.item.id in uiState.selectedIds
+                                    MediaGridTile(
+                                        item = tile.item,
+                                        thumbnailPx = thumbnailPx,
+                                        selected = selected,
+                                        showCheckBadge = uiState.isSelectionMode,
+                                        showDurationLabel = uiState.columnCount <= 4,
+                                        onBoundsChanged = { rect ->
+                                            tileBounds[tile.flatIndex] = rect
+                                            onTileBoundsUpdated(tile.item.id, rect)
+                                        },
+                                        onClick = { handleTileClick(tile.item, tile.flatIndex) },
+                                        onLongClick = { startDragSelection(tile.item, tile.flatIndex) },
+                                        modifier = Modifier
+                                            .weight(tile.weight)
+                                            .fillMaxHeight(),
+                                    )
+                                }
+                            }
+                        }
+                        is TimelineEntry.GridMedia -> Unit
+                    }
+                }
+            }
+        }
+
+        // Fast scrollbar with date pill
+        FastScrollbar(
+            scrollFraction = scrollFraction,
+            isScrolling = isScrolling,
+            totalItems = uiState.entries.size,
+            pillLabelProvider = { fraction ->
+                val list = latestEntries
+                if (list.isEmpty()) "" else list[(fraction * (list.lastIndex)).toInt().coerceIn(0, list.lastIndex)].pillLabel
+            },
+            onScrubToFraction = { fraction ->
+                val targetIndex = (fraction * (latestEntries.lastIndex).coerceAtLeast(0))
+                    .toInt()
+                    .coerceIn(0, latestEntries.lastIndex.coerceAtLeast(0))
+                scope.launch {
+                    if (uiState.layoutMode == TimelineLayoutMode.GRID) {
+                        gridState.scrollToItem(targetIndex)
+                    } else {
+                        listState.scrollToItem(targetIndex)
+                    }
+                }
+            },
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(bottom = 86.dp),
+        )
+    }
+}
+
+private fun findTileIndexAt(boundsMap: Map<Int, Rect>, point: Offset): Int? {
+    for ((index, rect) in boundsMap) {
+        if (rect.contains(point)) return index
+    }
+    return null
+}
+
+@Composable
+private fun DateSectionHeader(
+    label: String,
+    count: Int,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.weight(1f),
+        )
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
+            Text(
+                text = "$count",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MediaGridTile(
+    item: MediaItem,
+    thumbnailPx: Int,
+    selected: Boolean,
+    showCheckBadge: Boolean,
+    showDurationLabel: Boolean,
+    onBoundsChanged: (Rect) -> Unit,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val reducedMotion = LocalReducedMotion.current
+    val context = LocalContext.current
+
+    val imageScale by animateFloatAsState(
+        targetValue = if (selected) 0.87f else 1f,
+        animationSpec = GallerySprings.resolve(reducedMotion, GallerySprings.selectionScale()),
+        label = "tile_select_scale",
+    )
+    val checkScale by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = GallerySprings.resolve(reducedMotion, GallerySprings.checkmarkPop()),
+        label = "tile_check_scale",
+    )
+    val cornerDp = if (selected) 10.dp else 0.dp
+
+    val imageRequest = remember(item.contentUri, thumbnailPx) {
+        ImageRequest.Builder(context)
+            .data(item.contentUri)
+            .size(Size(thumbnailPx, thumbnailPx))
+            .precision(Precision.INEXACT)
+            .allowRgb565(true)
+            .crossfade(false)
+            .memoryCacheKey("thumb_${item.id}_$thumbnailPx")
+            .build()
+    }
+
+    Box(
+        modifier = modifier
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .onGloballyPositioned { coords -> onBoundsChanged(coords.boundsInRoot()) }
+            .galleryPressScale(
+                pressedScale = 0.96f,
+                withHaptics = false,
+                onLongClick = onLongClick,
+                onClick = onClick,
+            ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = imageScale
+                    scaleY = imageScale
+                }
+                .clip(RoundedCornerShape(cornerDp)),
+        ) {
+            AsyncImage(
+                model = imageRequest,
+                contentDescription = item.displayName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(GalleryPalette.SelectionScrim)
+                        .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(cornerDp)),
+                )
+            }
+        }
+
+        // Video duration badge
+        if (item.isVideo && showDurationLabel) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(5.dp),
+                shape = RoundedCornerShape(8.dp),
+                color = GalleryPalette.BadgeScrim,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = GalleryIcons.PlayFilled,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(10.dp),
+                    )
+                    Spacer(modifier = Modifier.width(2.dp))
+                    Text(
+                        text = item.formattedDuration,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Clip,
+                    )
+                }
+            }
+        } else if (item.isVideo) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(4.dp)
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(GalleryPalette.BadgeScrim),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = GalleryIcons.PlayFilled,
+                    contentDescription = "Video",
+                    tint = Color.White,
+                    modifier = Modifier.size(9.dp),
+                )
+            }
+        }
+
+        // Selection ring / checkmark pop-in
+        if (showCheckBadge) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.25f))
+                    .border(1.5.dp, Color.White.copy(alpha = 0.9f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (checkScale > 0.01f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = checkScale
+                                scaleY = checkScale
+                            }
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = GalleryIcons.Check,
+                            contentDescription = "Selected",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PartialAccessBanner(
+    onManageAccess: () -> Unit,
+) {
+    val isDark = rememberIsDarkTheme()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .liquidGlass(RoundedCornerShape(16.dp), isDark = isDark, amberTinted = true, elevation = 6.dp)
+            .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Showing selected photos & videos",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onManageAccess) {
+            Text(
+                text = "Manage",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PermissionOnboardingView(
+    onRequestPermissions: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .padding(horizontal = 32.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Surface(
+                modifier = Modifier.size(72.dp),
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = GalleryIcons.Timeline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(34.dp),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(22.dp))
+            Text(
+                text = "Your library, on device",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "Gallery reads your photos and videos locally with zero uploads or tracking. Allow access to build your timeline.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(28.dp))
+            Button(
+                onClick = onRequestPermissions,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+                contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
+            ) {
+                Text(
+                    text = "Allow access",
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyTimelineView(
+    title: String,
+    body: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 36.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            if (actionLabel != null && onAction != null) {
+                Spacer(modifier = Modifier.height(20.dp))
+                Button(
+                    onClick = onAction,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                ) {
+                    Text(text = actionLabel)
+                }
+            }
+        }
+    }
+}

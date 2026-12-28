@@ -1,0 +1,670 @@
+package com.gallery.app
+
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.view.Display
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
+import coil3.compose.AsyncImage
+import com.gallery.app.core.designsystem.GalleryTheme
+import com.gallery.app.core.designsystem.liquidGlass
+import com.gallery.app.core.designsystem.rememberIsDarkTheme
+import com.gallery.app.core.designsystem.synthexAtmosphereBackdrop
+import com.gallery.app.core.icons.GalleryIcons
+import com.gallery.app.core.motion.GallerySprings
+import com.gallery.app.core.motion.LocalReducedMotion
+import com.gallery.app.core.ui.FloatingDock
+import com.gallery.app.core.ui.TimelineTopHeader
+import com.gallery.app.data.db.RecentSearchEntity
+import com.gallery.app.data.mediastore.MediaPermissions
+import com.gallery.app.data.mediastore.MediaStoreOps
+import com.gallery.app.data.repository.CollectionId
+import com.gallery.app.data.repository.CollectionRepository
+import com.gallery.app.data.repository.CollectionSummary
+import com.gallery.app.data.repository.CollectionsSnapshot
+import com.gallery.app.domain.model.GalleryDestination
+import com.gallery.app.domain.model.MediaItem
+import com.gallery.app.domain.model.ThemeMode
+import com.gallery.app.feature.collections.CollectionsScreen
+import com.gallery.app.feature.collections.TrashScreen
+import com.gallery.app.feature.editor.EditorScreen
+import com.gallery.app.feature.search.SearchScreen
+import com.gallery.app.feature.studio.StudioScreen
+import com.gallery.app.feature.timeline.TimelineScreen
+import com.gallery.app.feature.timeline.TimelineViewModel
+import com.gallery.app.feature.viewer.ViewerScreen
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        preferHighestRefreshRate()
+
+        val app = application as GalleryApp
+        val viewModelFactory = TimelineViewModel.Factory(app.mediaRepository)
+
+        setContent {
+            var themeMode by remember { mutableStateOf(ThemeMode.SYSTEM) }
+
+            GalleryTheme(themeMode = themeMode) {
+                val timelineViewModel: TimelineViewModel = viewModel(factory = viewModelFactory)
+                GalleryRoot(
+                    app = app,
+                    timelineViewModel = timelineViewModel,
+                    themeMode = themeMode,
+                    onCycleTheme = {
+                        themeMode = when (themeMode) {
+                            ThemeMode.SYSTEM -> ThemeMode.LIGHT
+                            ThemeMode.LIGHT -> ThemeMode.DARK
+                            ThemeMode.DARK -> ThemeMode.SYSTEM
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    /**
+     * Requests the highest supported display refresh rate (e.g., 120Hz) for fluid spring motion.
+     */
+    private fun preferHighestRefreshRate() {
+        try {
+            val currentDisplay: Display? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            }
+            val bestMode = currentDisplay?.supportedModes
+                ?.maxByOrNull { it.refreshRate }
+            if (bestMode != null) {
+                window.attributes = window.attributes.apply {
+                    preferredDisplayModeId = bestMode.modeId
+                }
+            }
+        } catch (_: Throwable) {
+            // Device manages refresh rate automatically.
+        }
+    }
+}
+
+private data class ActiveViewerState(
+    val items: List<MediaItem>,
+    val initialIndex: Int,
+)
+
+@Composable
+private fun GalleryRoot(
+    app: GalleryApp,
+    timelineViewModel: TimelineViewModel,
+    themeMode: ThemeMode,
+    onCycleTheme: () -> Unit,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val reducedMotion = LocalReducedMotion.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val uiState by timelineViewModel.uiState.collectAsState()
+    val activeMediaFlow = remember { app.mediaRepository.observeActiveMedia() }
+    val collectionsSnapshot by remember {
+        app.collectionRepository.observeCollections(activeMediaFlow)
+    }.collectAsState(initial = CollectionsSnapshot())
+    val recentSearches by remember {
+        app.database.metaDao().observeRecentSearches().map { list -> list.map { it.query } }
+    }.collectAsState(initial = emptyList())
+
+    var activeDestination by remember { mutableStateOf(GalleryDestination.TIMELINE) }
+    var activeCollection by remember { mutableStateOf<CollectionSummary?>(null) }
+    var viewerState by remember { mutableStateOf<ActiveViewerState?>(null) }
+    var editingItem by remember { mutableStateOf<MediaItem?>(null) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var showAddToAlbumDialog by remember { mutableStateOf(false) }
+    var dockVisible by remember { mutableStateOf(true) }
+
+    // Live root bounds of visible thumbnails for shared-element open/close transitions
+    val thumbnailBounds = remember { mutableStateMapOf<Long, Rect>() }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        timelineViewModel.onAccessStateChanged(MediaPermissions.checkAccessState(context))
+    }
+
+    val intentSenderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            timelineViewModel.refreshMedia()
+            timelineViewModel.clearSelection()
+            viewerState = null
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        timelineViewModel.onAccessStateChanged(MediaPermissions.checkAccessState(context))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                timelineViewModel.onAccessStateChanged(MediaPermissions.checkAccessState(context))
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    BackHandler(enabled = uiState.isSelectionMode && viewerState == null && editingItem == null && !searchOpen) {
+        timelineViewModel.clearSelection()
+    }
+    BackHandler(enabled = activeCollection != null && viewerState == null && editingItem == null && !searchOpen) {
+        activeCollection = null
+    }
+
+    fun requestFavorite(item: MediaItem) {
+        val sender = MediaStoreOps.createFavoriteIntentSender(context, listOf(item), !item.isFavorite)
+        if (sender != null) {
+            intentSenderLauncher.launch(IntentSenderRequest.Builder(sender).build())
+        } else {
+            scope.launch {
+                app.collectionRepository.setFallbackFavorite(item.id, !item.isFavorite)
+            }
+        }
+    }
+
+    fun requestTrash(items: List<MediaItem>) {
+        if (items.isEmpty()) return
+        val sender = MediaStoreOps.createTrashIntentSender(context, items, trashed = true)
+        if (sender != null) {
+            intentSenderLauncher.launch(IntentSenderRequest.Builder(sender).build())
+        } else {
+            scope.launch {
+                items.forEach { app.collectionRepository.moveToFallbackTrash(it) }
+                timelineViewModel.clearSelection()
+                viewerState = null
+                snackbarHostState.showSnackbar("Moved ${items.size} item(s) to Trash (30 days)")
+            }
+        }
+    }
+
+    fun requestRestore(item: MediaItem) {
+        val sender = MediaStoreOps.createTrashIntentSender(context, listOf(item), trashed = false)
+        if (sender != null) {
+            intentSenderLauncher.launch(IntentSenderRequest.Builder(sender).build())
+        } else {
+            scope.launch { app.collectionRepository.restoreFromFallbackTrash(item.id) }
+        }
+    }
+
+    fun requestPermanentDelete(items: List<MediaItem>) {
+        if (items.isEmpty()) return
+        val sender = MediaStoreOps.createDeleteIntentSender(context, items)
+        if (sender != null) {
+            intentSenderLauncher.launch(IntentSenderRequest.Builder(sender).build())
+        } else {
+            scope.launch {
+                if (items.size == collectionsSnapshot.trashedItems.size) {
+                    app.collectionRepository.emptyFallbackTrash()
+                } else {
+                    items.forEach { app.collectionRepository.deleteFallbackTrashItem(it.id) }
+                }
+            }
+        }
+    }
+
+    val dockScrollConnection = remember {
+        var accumulated = 0f
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                val dy = available.y
+                if (dy < -4f) {
+                    accumulated = (accumulated + dy).coerceAtLeast(-80f)
+                    if (accumulated < -24f && dockVisible) dockVisible = false
+                } else if (dy > 4f) {
+                    accumulated = (accumulated + dy).coerceAtMost(80f)
+                    if (accumulated > 14f && !dockVisible) dockVisible = true
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    val albumNamesByMediaId = remember(collectionsSnapshot.albums, collectionsSnapshot.albumMediaMap) {
+        val map = HashMap<Long, MutableList<String>>()
+        collectionsSnapshot.albums.forEach { summary ->
+            val albumId = (summary.id as? CollectionId.CustomAlbum)?.albumId ?: return@forEach
+            collectionsSnapshot.albumMediaMap[albumId].orEmpty().forEach { mediaId ->
+                map.getOrPut(mediaId) { mutableListOf() }.add(summary.title)
+            }
+        }
+        map
+    }
+
+    val effectiveDockVisible = dockVisible &&
+        !uiState.isSelectionMode &&
+        activeCollection == null &&
+        viewerState == null &&
+        editingItem == null &&
+        !searchOpen
+
+    val isDarkTheme = rememberIsDarkTheme()
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .synthexAtmosphereBackdrop(isDark = isDarkTheme)
+            .nestedScroll(dockScrollConnection),
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            TimelineTopHeader(
+                title = when {
+                    activeCollection != null -> activeCollection!!.title
+                    activeDestination == GalleryDestination.TIMELINE -> "Gallery"
+                    activeDestination == GalleryDestination.COLLECTIONS -> "Collections"
+                    else -> "Studio"
+                },
+                itemCount = when {
+                    activeCollection != null -> activeCollection!!.count
+                    activeDestination == GalleryDestination.TIMELINE -> uiState.sortedItems.size
+                    else -> 0
+                },
+                layoutMode = uiState.layoutMode,
+                sortSpec = uiState.sortSpec,
+                themeMode = themeMode,
+                selectionMode = uiState.isSelectionMode && activeDestination == GalleryDestination.TIMELINE,
+                selectedCount = uiState.selectedCount,
+                showTimelineControls = activeDestination == GalleryDestination.TIMELINE && activeCollection == null,
+                onToggleLayout = timelineViewModel::toggleLayoutMode,
+                onSelectSortField = timelineViewModel::selectSortField,
+                onToggleSortDirection = timelineViewModel::toggleSortDirection,
+                onCycleTheme = onCycleTheme,
+                onSearchClick = { searchOpen = true },
+                onClearSelection = timelineViewModel::clearSelection,
+                onSelectAll = timelineViewModel::selectAll,
+                onShareSelected = {
+                    val items = timelineViewModel.getSelectedItems()
+                    if (items.isNotEmpty()) shareMediaItems(context, items)
+                },
+                onAddSelectedToAlbum = {
+                    showAddToAlbumDialog = true
+                },
+                onDeleteSelected = {
+                    requestTrash(timelineViewModel.getSelectedItems())
+                },
+            )
+
+            AnimatedContent(
+                targetState = activeDestination,
+                transitionSpec = {
+                    if (reducedMotion) {
+                        fadeIn(GallerySprings.resolve(true, GallerySprings.standard())) togetherWith
+                            fadeOut(GallerySprings.resolve(true, GallerySprings.standard()))
+                    } else {
+                        val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                        (fadeIn(GallerySprings.standard()) + slideInHorizontally(
+                            animationSpec = GallerySprings.standard(),
+                            initialOffsetX = { fullWidth -> direction * fullWidth / 10 },
+                        )) togetherWith (fadeOut(GallerySprings.standard()) + slideOutHorizontally(
+                            animationSpec = GallerySprings.standard(),
+                            targetOffsetX = { fullWidth -> -direction * fullWidth / 10 },
+                        ))
+                    }
+                },
+                modifier = Modifier.weight(1f),
+                label = "destination_content",
+            ) { destination ->
+                when (destination) {
+                    GalleryDestination.TIMELINE -> {
+                        TimelineScreen(
+                            uiState = uiState,
+                            onRequestPermissions = {
+                                permissionLauncher.launch(MediaPermissions.requiredPermissions())
+                            },
+                            onSetColumns = timelineViewModel::setColumnCount,
+                            onItemClick = { _, flatIndex ->
+                                viewerState = ActiveViewerState(
+                                    items = uiState.sortedItems,
+                                    initialIndex = flatIndex,
+                                )
+                            },
+                            onToggleSelection = timelineViewModel::toggleSelection,
+                            onRangeSelection = timelineViewModel::setRangeSelection,
+                            onTileBoundsUpdated = { id, rect -> thumbnailBounds[id] = rect },
+                        )
+                    }
+                    GalleryDestination.COLLECTIONS -> {
+                        val currentCol = activeCollection
+                        if (currentCol == null) {
+                            CollectionsScreen(
+                                snapshot = collectionsSnapshot,
+                                onOpenCollection = { activeCollection = it },
+                                onCreateAlbum = { name ->
+                                    scope.launch {
+                                        app.collectionRepository.createAlbum(name)
+                                        snackbarHostState.showSnackbar("Created album \"$name\"")
+                                    }
+                                },
+                            )
+                        } else if (currentCol.id == CollectionId.Trash) {
+                            TrashScreen(
+                                items = collectionsSnapshot.trashedItems,
+                                onBack = { activeCollection = null },
+                                onRestore = ::requestRestore,
+                                onDeletePermanently = { requestPermanentDelete(listOf(it)) },
+                                onEmptyTrash = { requestPermanentDelete(collectionsSnapshot.trashedItems) },
+                            )
+                        } else {
+                            val filtered = remember(currentCol, uiState.sortedItems, collectionsSnapshot.albumMediaMap) {
+                                when (val cid = currentCol.id) {
+                                    CollectionId.Favorites -> uiState.sortedItems.filter { it.isFavorite }
+                                    CollectionId.Videos -> uiState.sortedItems.filter { it.isVideo }
+                                    CollectionId.Screenshots -> uiState.sortedItems.filter { CollectionRepository.isScreenshot(it) }
+                                    is CollectionId.Folder -> uiState.sortedItems.filter { it.bucketId == cid.bucketId }
+                                    is CollectionId.CustomAlbum -> {
+                                        val ids = collectionsSnapshot.albumMediaMap[cid.albumId].orEmpty()
+                                        uiState.sortedItems.filter { it.id in ids }
+                                    }
+                                    CollectionId.Trash -> emptyList()
+                                }
+                            }
+                            CollectionDetailGrid(
+                                items = filtered,
+                                onBack = { activeCollection = null },
+                                onItemClick = { idx ->
+                                    viewerState = ActiveViewerState(items = filtered, initialIndex = idx)
+                                },
+                                onBoundsUpdated = { id, rect -> thumbnailBounds[id] = rect },
+                            )
+                        }
+                    }
+                    GalleryDestination.STUDIO -> {
+                        StudioScreen(
+                            availablePhotos = remember(uiState.sortedItems) {
+                                uiState.sortedItems.filterNot { it.isVideo }
+                            },
+                            onExported = { _, msg ->
+                                scope.launch { snackbarHostState.showSnackbar(msg) }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        // Soft ambient edge fade behind floating liquid-glass dock
+        if (effectiveDockVisible) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(126.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                MaterialTheme.colorScheme.background.copy(alpha = 0.72f),
+                            ),
+                        ),
+                    ),
+            )
+        }
+
+        // Floating liquid-glass bottom dock
+        FloatingDock(
+            selected = activeDestination,
+            visible = effectiveDockVisible,
+            onSelect = { dest ->
+                activeDestination = dest
+                activeCollection = null
+                dockVisible = true
+            },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp),
+        )
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = if (effectiveDockVisible) 88.dp else 18.dp, start = 16.dp, end = 16.dp),
+        )
+
+        // Full-screen Search overlay
+        if (searchOpen) {
+            SearchScreen(
+                allItems = uiState.sortedItems,
+                recentQueries = recentSearches,
+                albumNamesByMediaId = albumNamesByMediaId,
+                onBack = { searchOpen = false },
+                onSubmitQuery = { q ->
+                    scope.launch {
+                        app.database.metaDao().upsertRecentSearch(
+                            RecentSearchEntity(query = q, lastUsedMs = System.currentTimeMillis()),
+                        )
+                    }
+                },
+                onResultClick = { results, idx ->
+                    viewerState = ActiveViewerState(items = results, initialIndex = idx)
+                },
+            )
+        }
+
+        // Shared-element Viewer overlay
+        viewerState?.let { vs ->
+            ViewerScreen(
+                items = vs.items,
+                initialIndex = vs.initialIndex,
+                sourceBoundsProvider = { id -> thumbnailBounds[id] },
+                onActiveItemChanged = { _, _ -> },
+                onDismissFinished = { viewerState = null },
+                onToggleFavorite = ::requestFavorite,
+                onShare = { item -> shareMediaItems(context, listOf(item)) },
+                onDelete = { item -> requestTrash(listOf(item)) },
+                onEdit = { item -> editingItem = item },
+            )
+        }
+
+        // Non-destructive Editor overlay
+        editingItem?.let { target ->
+            EditorScreen(
+                item = target,
+                onClose = { editingItem = null },
+                onSavedCopy = {
+                    editingItem = null
+                    scope.launch { snackbarHostState.showSnackbar("Saved edited copy to Pictures/Gallery") }
+                },
+            )
+        }
+    }
+
+    if (showAddToAlbumDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddToAlbumDialog = false },
+            title = { Text("Add to album") },
+            text = {
+                if (collectionsSnapshot.albums.isEmpty()) {
+                    Text("No custom albums yet. Create one in Collections first.")
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        collectionsSnapshot.albums.forEach { album ->
+                            val albumId = (album.id as? CollectionId.CustomAlbum)?.albumId ?: return@forEach
+                            Text(
+                                text = "${album.title}  (${album.count})",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        val selectedIds = uiState.selectedIds
+                                        showAddToAlbumDialog = false
+                                        scope.launch {
+                                            app.collectionRepository.addItemsToAlbum(albumId, selectedIds)
+                                            timelineViewModel.clearSelection()
+                                            snackbarHostState.showSnackbar("Added ${selectedIds.size} item(s) to ${album.title}")
+                                        }
+                                    }
+                                    .padding(vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAddToAlbumDialog = false }) { Text("Close") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun CollectionDetailGrid(
+    items: List<MediaItem>,
+    onBack: () -> Unit,
+    onItemClick: (Int) -> Unit,
+    onBoundsUpdated: (Long, Rect) -> Unit,
+) {
+    val isDark = rememberIsDarkTheme()
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .liquidGlass(CircleShape, isDark = isDark, elevation = 6.dp)
+                    .clickable(onClick = onBack),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(GalleryIcons.ArrowBack, contentDescription = "Back", modifier = Modifier.size(20.dp))
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Text("${items.size} items", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(3),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            contentPadding = PaddingValues(bottom = 40.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            itemsIndexed(items = items, key = { _, item -> item.id }) { idx, item ->
+                AsyncImage(
+                    model = item.contentUri,
+                    contentDescription = item.displayName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .aspectRatio(1f)
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .onGloballyPositioned { coords -> onBoundsUpdated(item.id, coords.boundsInRoot()) }
+                        .clickable { onItemClick(idx) },
+                )
+            }
+        }
+    }
+}
+
+private fun shareMediaItems(context: android.content.Context, items: List<MediaItem>) {
+    val uris = ArrayList<Uri>(items.size)
+    var hasVideo = false
+    var hasImage = false
+    for (item in items) {
+        uris.add(Uri.parse(item.contentUri))
+        if (item.isVideo) hasVideo = true else hasImage = true
+    }
+    val mimeType = when {
+        hasImage && hasVideo -> "*/*"
+        hasVideo -> "video/*"
+        else -> "image/*"
+    }
+    val intent = if (uris.size == 1) {
+        Intent(Intent.ACTION_SEND).apply {
+            type = items.first().mimeType.ifBlank { mimeType }
+            putExtra(Intent.EXTRA_STREAM, uris.first())
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    } else {
+        Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = mimeType
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+    context.startActivity(Intent.createChooser(intent, "Share media"))
+}

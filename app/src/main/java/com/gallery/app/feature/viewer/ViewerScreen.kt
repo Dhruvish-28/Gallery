@@ -1,0 +1,884 @@
+package com.gallery.app.feature.viewer
+
+import android.text.format.DateFormat
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.MediaItem as ExoMediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import com.gallery.app.core.designsystem.GalleryPalette
+import com.gallery.app.core.designsystem.viewerGlass
+import com.gallery.app.core.icons.GalleryIcons
+import com.gallery.app.core.motion.GallerySprings
+import com.gallery.app.core.motion.LocalReducedMotion
+import com.gallery.app.core.motion.galleryScaleFeedback
+import com.gallery.app.data.mediastore.MediaDetails
+import com.gallery.app.data.mediastore.MediaStoreOps
+import com.gallery.app.domain.model.MediaItem
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.util.Date
+import java.util.Locale
+import kotlin.math.abs
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ViewerScreen(
+    items: List<MediaItem>,
+    initialIndex: Int,
+    sourceBoundsProvider: (Long) -> Rect?,
+    onActiveItemChanged: (MediaItem, Int) -> Unit,
+    onDismissFinished: () -> Unit,
+    onToggleFavorite: (MediaItem) -> Unit,
+    onShare: (MediaItem) -> Unit,
+    onDelete: (MediaItem) -> Unit,
+    onEdit: (MediaItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (items.isEmpty()) {
+        LaunchedEffect(Unit) { onDismissFinished() }
+        return
+    }
+
+    val safeInitial = initialIndex.coerceIn(0, items.lastIndex)
+    val pagerState = rememberPagerState(initialPage = safeInitial, pageCount = { items.size })
+    val reducedMotion = LocalReducedMotion.current
+    val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var chromeVisible by remember { mutableStateOf(true) }
+    var showDetails by remember { mutableStateOf(false) }
+    var details by remember { mutableStateOf<MediaDetails?>(null) }
+    var currentZoom by remember { mutableFloatStateOf(1f) }
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    var isDismissing by remember { mutableStateOf(false) }
+
+    // 0f = sitting inside source thumbnail bounds, 1f = full-screen open
+    val transitionProgress = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val dragOffsetX = remember { Animatable(0f) }
+    val dragOffsetY = remember { Animatable(0f) }
+    var backGestureProgress by remember { mutableFloatStateOf(0f) }
+
+    val currentIndex = pagerState.currentPage.coerceIn(0, items.lastIndex)
+    val currentItem = items[currentIndex]
+    val latestCurrentItem by rememberUpdatedState(currentItem)
+    val latestSourceBoundsProvider by rememberUpdatedState(sourceBoundsProvider)
+
+    LaunchedEffect(currentIndex, currentItem.id) {
+        currentZoom = 1f
+        onActiveItemChanged(currentItem, currentIndex)
+    }
+
+    LaunchedEffect(Unit) {
+        if (!reducedMotion) {
+            transitionProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = GallerySprings.sharedBounds(),
+            )
+        }
+    }
+
+    LaunchedEffect(showDetails, currentItem.id) {
+        if (showDetails) {
+            details = MediaStoreOps.readDetails(context, currentItem)
+        }
+    }
+
+    fun triggerDismiss() {
+        if (isDismissing) return
+        isDismissing = true
+        scope.launch {
+            if (reducedMotion) {
+                onDismissFinished()
+            } else {
+                launch { dragOffsetX.animateTo(0f, GallerySprings.dismissSettle()) }
+                launch { dragOffsetY.animateTo(0f, GallerySprings.dismissSettle()) }
+                transitionProgress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = GallerySprings.dismissSettle(),
+                )
+                onDismissFinished()
+            }
+        }
+    }
+
+    // Predictive Back gesture support synced to finger progress
+    PredictiveBackHandler(enabled = !showDetails && !isDismissing) { progress ->
+        try {
+            progress.collect { backEvent ->
+                backGestureProgress = backEvent.progress
+            }
+            backGestureProgress = 0f
+            triggerDismiss()
+        } catch (_: CancellationException) {
+            backGestureProgress = 0f
+        }
+    }
+
+    val dragFraction = (dragOffsetY.value / 520f).coerceIn(0f, 1f)
+    val openFactor = transitionProgress.value.coerceIn(0f, 1f)
+    val effectiveScrimAlpha = (openFactor * (1f - dragFraction * 0.85f) * (1f - backGestureProgress * 0.7f))
+        .coerceIn(0f, 1f)
+
+    // Compute interpolated transform between source thumbnail Rect and full-screen viewport
+    val activeSourceRect = latestSourceBoundsProvider(latestCurrentItem.id)
+    val screenW = containerSize.width.toFloat().coerceAtLeast(1f)
+    val screenH = containerSize.height.toFloat().coerceAtLeast(1f)
+    val sourceScale = if (activeSourceRect != null && containerSize.width > 0) {
+        maxOf(activeSourceRect.width / screenW, activeSourceRect.height / screenH).coerceIn(0.08f, 1f)
+    } else {
+        0.72f
+    }
+    val sourceCenterOffset = if (activeSourceRect != null && containerSize.width > 0) {
+        Offset(
+            x = activeSourceRect.center.x - screenW / 2f,
+            y = activeSourceRect.center.y - screenH / 2f,
+        )
+    } else {
+        Offset.Zero
+    }
+
+    val morphScale = lerp(sourceScale, 1f, openFactor)
+    val dragScale = lerp(1f, 0.62f, dragFraction)
+    val backScale = lerp(1f, 0.84f, backGestureProgress)
+    val totalScale = morphScale * dragScale * backScale
+    val tx = lerp(sourceCenterOffset.x, 0f, openFactor) + dragOffsetX.value
+    val ty = lerp(sourceCenterOffset.y, 0f, openFactor) + dragOffsetY.value
+    val cornerDp = ((1f - openFactor) * 18f + dragFraction * 24f + backGestureProgress * 24f).dp
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onSizeChanged { containerSize = it },
+    ) {
+        // Scrim backdrop
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = effectiveScrimAlpha)),
+        )
+
+        // Transformable shared-element + swipe-down-to-dismiss content host
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = totalScale
+                    scaleY = totalScale
+                    translationX = tx
+                    translationY = ty
+                    transformOrigin = TransformOrigin.Center
+                    shape = RoundedCornerShape(cornerDp)
+                    clip = cornerDp > 0.dp
+                }
+                .pointerInput(currentZoom, isDismissing) {
+                    if (isDismissing) return@pointerInput
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        var isVerticalDismiss = false
+                        var totalDy = 0f
+                        var totalDx = 0f
+                        var lastEventTime = down.uptimeMillis
+                        var velocityY = 0f
+
+                        while (true) {
+                            val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                            val pressed = event.changes.filter { it.pressed }
+                            if (pressed.isEmpty()) {
+                                if (isVerticalDismiss) {
+                                    if (dragOffsetY.value > 180f || velocityY > 0.9f) {
+                                        triggerDismiss()
+                                    } else {
+                                        scope.launch {
+                                            launch { dragOffsetX.animateTo(0f, GallerySprings.dismissSettle()) }
+                                            launch { dragOffsetY.animateTo(0f, GallerySprings.dismissSettle()) }
+                                        }
+                                    }
+                                }
+                                break
+                            }
+                            if (pressed.size > 1 || currentZoom > 1.03f) {
+                                if (isVerticalDismiss) {
+                                    isVerticalDismiss = false
+                                    scope.launch {
+                                        launch { dragOffsetX.animateTo(0f, GallerySprings.dismissSettle()) }
+                                        launch { dragOffsetY.animateTo(0f, GallerySprings.dismissSettle()) }
+                                    }
+                                }
+                                continue
+                            }
+
+                            val change = pressed.first()
+                            val delta = change.position - change.previousPosition
+                            val dt = (change.uptimeMillis - lastEventTime).coerceAtLeast(1L)
+                            lastEventTime = change.uptimeMillis
+
+                            if (!isVerticalDismiss) {
+                                totalDx += delta.x
+                                totalDy += delta.y
+                                if (totalDy > 18f && abs(totalDy) > abs(totalDx) * 1.25f) {
+                                    isVerticalDismiss = true
+                                    chromeVisible = false
+                                }
+                            }
+
+                            if (isVerticalDismiss) {
+                                velocityY = delta.y / dt.toFloat()
+                                scope.launch {
+                                    dragOffsetX.snapTo(dragOffsetX.value + delta.x * 0.72f)
+                                    dragOffsetY.snapTo((dragOffsetY.value + delta.y).coerceAtLeast(-40f))
+                                }
+                                change.consume()
+                            }
+                        }
+                    }
+                },
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                userScrollEnabled = currentZoom <= 1.03f && dragOffsetY.value < 12f,
+                key = { idx -> items[idx].id },
+                modifier = Modifier.fillMaxSize(),
+            ) { page ->
+                val pageItem = items[page]
+                val isSettledActive = pagerState.settledPage == page
+                if (pageItem.isVideo) {
+                    VideoViewerPage(
+                        item = pageItem,
+                        isActive = isSettledActive && !isDismissing,
+                        controlsVisible = chromeVisible && openFactor > 0.85f && dragFraction < 0.08f,
+                        onToggleChrome = { chromeVisible = !chromeVisible },
+                    )
+                } else {
+                    ZoomablePhotoPage(
+                        item = pageItem,
+                        isActive = isSettledActive,
+                        onZoomChanged = { z -> if (page == currentIndex) currentZoom = z },
+                        onTap = { chromeVisible = !chromeVisible },
+                    )
+                }
+            }
+        }
+
+        // Liquid-glass top chrome bar
+        AnimatedVisibility(
+            visible = chromeVisible && openFactor > 0.82f && dragFraction < 0.06f && !isDismissing,
+            enter = fadeIn(GallerySprings.standard()) + slideInVertically(GallerySprings.standard()) { -it / 2 },
+            exit = fadeOut(GallerySprings.standard()) + slideOutVertically(GallerySprings.standard()) { -it / 2 },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .height(46.dp)
+                        .viewerGlass(CircleShape)
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ViewerGlassIconButton(
+                        icon = GalleryIcons.ArrowBack,
+                        contentDescription = "Back",
+                        onClick = { triggerDismiss() },
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Column(modifier = Modifier.padding(end = 12.dp)) {
+                        Text(
+                            text = currentItem.bucketName,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = remember(currentItem.effectiveDateMs) {
+                                DateFormat.format("MMM d, yyyy  •  h:mm a", Date(currentItem.effectiveDateMs)).toString()
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.72f),
+                            maxLines = 1,
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .viewerGlass(CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ViewerGlassIconButton(
+                        icon = GalleryIcons.Info,
+                        contentDescription = "Details",
+                        onClick = { showDetails = true },
+                    )
+                }
+            }
+        }
+
+        // Liquid-glass bottom floating action capsule
+        AnimatedVisibility(
+            visible = chromeVisible && openFactor > 0.82f && dragFraction < 0.06f && !isDismissing,
+            enter = fadeIn(GallerySprings.standard()) + slideInVertically(GallerySprings.standard()) { it / 2 },
+            exit = fadeOut(GallerySprings.standard()) + slideOutVertically(GallerySprings.standard()) { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 18.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .height(58.dp)
+                    .viewerGlass(CircleShape, elevation = 16.dp)
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ViewerActionButton(
+                    icon = if (currentItem.isFavorite) GalleryIcons.FavoriteFilled else GalleryIcons.FavoriteBorder,
+                    label = if (currentItem.isFavorite) "Saved" else "Favorite",
+                    tint = if (currentItem.isFavorite) GalleryPalette.DarkAccent else Color.White,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleFavorite(currentItem)
+                    },
+                )
+                if (!currentItem.isVideo) {
+                    ViewerActionButton(
+                        icon = GalleryIcons.Edit,
+                        label = "Edit",
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onEdit(currentItem)
+                        },
+                    )
+                }
+                ViewerActionButton(
+                    icon = GalleryIcons.Share,
+                    label = "Share",
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onShare(currentItem)
+                    },
+                )
+                ViewerActionButton(
+                    icon = GalleryIcons.Delete,
+                    label = "Trash",
+                    tint = Color(0xFFFF8A8A),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onDelete(currentItem)
+                    },
+                )
+            }
+        }
+    }
+
+    if (showDetails) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showDetails = false },
+            sheetState = sheetState,
+            containerColor = Color(0xEC1B1B20),
+            contentColor = Color.White,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        ) {
+            DetailsSheetContent(details = details)
+        }
+    }
+}
+
+@Composable
+private fun ZoomablePhotoPage(
+    item: MediaItem,
+    isActive: Boolean,
+    onZoomChanged: (Float) -> Unit,
+    onTap: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val reducedMotion = LocalReducedMotion.current
+    var size by remember { mutableStateOf(IntSize.Zero) }
+
+    val scale = remember(item.id) { Animatable(1f) }
+    val offsetX = remember(item.id) { Animatable(0f) }
+    val offsetY = remember(item.id) { Animatable(0f) }
+
+    LaunchedEffect(isActive) {
+        if (!isActive && scale.value != 1f) {
+            scale.snapTo(1f)
+            offsetX.snapTo(0f)
+            offsetY.snapTo(0f)
+            onZoomChanged(1f)
+        }
+    }
+
+    LaunchedEffect(scale.value) {
+        onZoomChanged(scale.value)
+    }
+
+    val imageRequest = remember(item.contentUri) {
+        ImageRequest.Builder(context)
+            .data(item.contentUri)
+            .crossfade(false)
+            .build()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { size = it }
+            .pointerInput(item.id) {
+                detectTapGestures(
+                    onTap = { onTap() },
+                    onDoubleTap = { tap ->
+                        scope.launch {
+                            val target = if (scale.value > 1.2f) 1f else 2.6f
+                            if (target == 1f) {
+                                launch { scale.animateTo(1f, GallerySprings.resolve(reducedMotion, GallerySprings.sharedBounds())) }
+                                launch { offsetX.animateTo(0f, GallerySprings.resolve(reducedMotion, GallerySprings.sharedBounds())) }
+                                launch { offsetY.animateTo(0f, GallerySprings.resolve(reducedMotion, GallerySprings.sharedBounds())) }
+                            } else {
+                                val cx = size.width / 2f
+                                val cy = size.height / 2f
+                                val maxTx = (size.width * (target - 1f)) / 2f
+                                val maxTy = (size.height * (target - 1f)) / 2f
+                                val tx = ((cx - tap.x) * (target - 1f)).coerceIn(-maxTx, maxTx)
+                                val ty = ((cy - tap.y) * (target - 1f)).coerceIn(-maxTy, maxTy)
+                                launch { scale.animateTo(target, GallerySprings.resolve(reducedMotion, GallerySprings.sharedBounds())) }
+                                launch { offsetX.animateTo(tx, GallerySprings.resolve(reducedMotion, GallerySprings.sharedBounds())) }
+                                launch { offsetY.animateTo(ty, GallerySprings.resolve(reducedMotion, GallerySprings.sharedBounds())) }
+                            }
+                        }
+                    },
+                )
+            }
+            .pointerInput(item.id) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pressedCount = event.changes.count { it.pressed }
+                        if (pressedCount == 0) break
+
+                        val zoomChange = event.calculateZoom()
+                        val panChange = event.calculatePan()
+                        val zoomingNow = pressedCount >= 2 && abs(zoomChange - 1f) > 0.004f
+                        val panningZoomed = scale.value > 1.03f && panChange != Offset.Zero
+
+                        if (zoomingNow || panningZoomed) {
+                            val newScale = (scale.value * zoomChange).coerceIn(1f, 5f)
+                            val maxX = (size.width * (newScale - 1f)) / 2f
+                            val maxY = (size.height * (newScale - 1f)) / 2f
+                            val newX = (offsetX.value + panChange.x).coerceIn(-maxX, maxX)
+                            val newY = (offsetY.value + panChange.y).coerceIn(-maxY, maxY)
+                            scope.launch {
+                                scale.snapTo(newScale)
+                                offsetX.snapTo(if (newScale <= 1.01f) 0f else newX)
+                                offsetY.snapTo(if (newScale <= 1.01f) 0f else newY)
+                            }
+                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                        }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        AsyncImage(
+            model = imageRequest,
+            contentDescription = item.displayName,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale.value
+                    scaleY = scale.value
+                    translationX = offsetX.value
+                    translationY = offsetY.value
+                },
+        )
+    }
+}
+
+@Composable
+private fun VideoViewerPage(
+    item: MediaItem,
+    isActive: Boolean,
+    controlsVisible: Boolean,
+    onToggleChrome: () -> Unit,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    if (!isActive) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onToggleChrome,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            AsyncImage(
+                model = item.contentUri,
+                contentDescription = item.displayName,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .viewerGlass(CircleShape, amberTinted = true),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = GalleryIcons.PlayFilled,
+                    contentDescription = "Play video",
+                    tint = Color.White,
+                    modifier = Modifier.size(30.dp),
+                )
+            }
+        }
+        return
+    }
+
+    val player = remember(item.contentUri) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(ExoMediaItem.fromUri(item.contentUri))
+            repeatMode = Player.REPEAT_MODE_ONE
+            prepare()
+            playWhenReady = true
+        }
+    }
+
+    var isPlaying by remember(player) { mutableStateOf(true) }
+    var isMuted by remember(player) { mutableStateOf(false) }
+    var positionMs by remember(player) { mutableLongStateOf(0L) }
+    var durationMs by remember(player) { mutableLongStateOf(item.durationMs.coerceAtLeast(1L)) }
+    var isScrubbing by remember(player) { mutableStateOf(false) }
+
+    DisposableEffect(player, lifecycleOwner) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (player.duration > 0L) durationMs = player.duration
+            }
+        }
+        player.addListener(listener)
+
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                player.pause()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+
+    LaunchedEffect(player, isPlaying, isScrubbing) {
+        while (isPlaying && !isScrubbing) {
+            positionMs = player.currentPosition.coerceAtLeast(0L)
+            if (player.duration > 0L) durationMs = player.duration
+            delay(200L)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onToggleChrome,
+            ),
+    ) {
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    useController = false
+                    this.player = player
+                }
+            },
+            update = { view -> view.player = player },
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        AnimatedVisibility(
+            visible = controlsVisible,
+            enter = fadeIn(GallerySprings.standard()),
+            exit = fadeOut(GallerySprings.standard()),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(start = 18.dp, end = 18.dp, bottom = 92.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .viewerGlass(CircleShape)
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ViewerGlassIconButton(
+                    icon = if (isPlaying) GalleryIcons.PauseFilled else GalleryIcons.PlayFilled,
+                    contentDescription = if (isPlaying) "Pause" else "Play",
+                    onClick = {
+                        if (player.isPlaying) player.pause() else player.play()
+                    },
+                )
+                Text(
+                    text = formatTimeMs(positionMs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    modifier = Modifier.width(38.dp),
+                )
+                Slider(
+                    value = (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f),
+                    onValueChange = { frac ->
+                        isScrubbing = true
+                        positionMs = (frac * durationMs).toLong()
+                    },
+                    onValueChangeFinished = {
+                        player.seekTo(positionMs)
+                        isScrubbing = false
+                    },
+                    colors = SliderDefaults.colors(
+                        thumbColor = GalleryPalette.DarkAccent,
+                        activeTrackColor = GalleryPalette.DarkAccent,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.28f),
+                    ),
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = formatTimeMs(durationMs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.78f),
+                    modifier = Modifier.width(38.dp),
+                )
+                ViewerGlassIconButton(
+                    icon = if (isMuted) GalleryIcons.VolumeOff else GalleryIcons.VolumeUp,
+                    contentDescription = if (isMuted) "Unmute" else "Mute",
+                    onClick = {
+                        isMuted = !isMuted
+                        player.volume = if (isMuted) 0f else 1f
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ViewerGlassIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    tint: Color = Color.White,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .galleryScaleFeedback(interactionSource = interactionSource, pressedScale = 0.94f)
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(imageVector = icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun ViewerActionButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    tint: Color = Color.White,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    Row(
+        modifier = Modifier
+            .height(42.dp)
+            .clip(CircleShape)
+            .galleryScaleFeedback(interactionSource = interactionSource, pressedScale = 0.94f)
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(19.dp))
+        Spacer(modifier = Modifier.width(5.dp))
+        Text(text = label, style = MaterialTheme.typography.labelMedium, color = tint, maxLines = 1)
+    }
+}
+
+@Composable
+private fun DetailsSheetContent(details: MediaDetails?) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 22.dp)
+            .padding(bottom = 26.dp),
+    ) {
+        Text(
+            text = details?.displayName ?: "Loading details…",
+            style = MaterialTheme.typography.titleLarge,
+            color = Color.White,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        if (details != null) {
+            Text(
+                text = details.dateTakenFormatted,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.7f),
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            DetailRow(
+                label = "Dimensions",
+                value = listOfNotNull(details.resolution, details.megapixels, details.durationFormatted).joinToString("  •  "),
+            )
+            DetailRow(label = "Size", value = "${details.formattedSize}  •  ${details.mimeType}")
+            DetailRow(label = "Folder", value = details.relativePath)
+            details.camera?.let { DetailRow(label = "Camera", value = it) }
+            details.exposureSummary?.let { DetailRow(label = "Exposure", value = it) }
+            details.location?.let { DetailRow(label = "Location", value = it) }
+        } else {
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = Color.White.copy(alpha = 0.56f),
+        )
+        Spacer(modifier = Modifier.width(16.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color.White,
+        )
+    }
+}
+
+private fun formatTimeMs(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val min = totalSec / 60L
+    val sec = totalSec % 60L
+    return String.format(Locale.US, "%d:%02d", min, sec)
+}
+
+private fun lerp(start: Float, stop: Float, fraction: Float): Float =
+    start + (stop - start) * fraction
