@@ -545,9 +545,8 @@ private fun GalleryRoot(
         map
     }
 
-    val effectiveDockVisible = dockVisible &&
-        !uiState.isSelectionMode &&
-        activeCollection == null &&
+    val effectiveDockVisible = (dockVisible || effectiveSelectionMode) &&
+        (activeCollection == null || albumInSelection) &&
         viewerState == null &&
         editingItem == null &&
         !searchOpen
@@ -732,7 +731,7 @@ private fun GalleryRoot(
                                         albumSelectedIds.isEmpty(),
                                     gridState = albumGridState,
                                     listState = albumListState,
-                                    bottomContentPadding = 24.dp,
+                                    bottomContentPadding = 104.dp,
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -840,18 +839,53 @@ private fun GalleryRoot(
             )
         }
 
-        // Keep FloatingDock mounted and fade/translate via graphicsLayer so opening/closing the
-        // Viewer triggers ZERO layout pass on the bottom bar or photo grid!
-        val showDock = !uiState.isSelectionMode &&
-            activeCollection == null &&
+        // Show floating bottom capsule in normal nav mode OR selection action mode (Timeline & Albums).
+        // Keep FloatingDock mounted and fade/translate via graphicsLayer so Viewer open/close triggers ZERO layout pass!
+        val showDock = (activeCollection == null || albumInSelection) &&
             viewerState == null &&
             editingItem == null &&
             !searchOpen
+        val totalSelectableCount = if (isInAlbumGrid) activeAlbumItems.size else uiState.sortedItems.size
+        val currentSelectedCount = if (isInAlbumGrid) albumSelectedIds.size else uiState.selectedCount
+        val allSelected = totalSelectableCount > 0 && currentSelectedCount >= totalSelectableCount
+
         FloatingDock(
             selected = activeDestination,
-            visible = dockVisible,
+            visible = dockVisible || effectiveSelectionMode,
+            selectionMode = effectiveSelectionMode,
+            allSelected = allSelected,
+            onClearSelection = ::clearActiveSelection,
+            onShareSelected = {
+                val items = currentSelectedItems()
+                if (items.isNotEmpty()) shareMediaItems(context, items)
+            },
+            onFavoriteSelected = {
+                requestFavoriteBatch(currentSelectedItems())
+            },
+            onDeleteSelected = {
+                requestTrash(currentSelectedItems())
+            },
+            onSelectAllOrClear = {
+                if (allSelected) {
+                    clearActiveSelection()
+                } else if (isInAlbumGrid) {
+                    albumSelectedIds = activeAlbumItems.mapTo(HashSet(activeAlbumItems.size)) { it.id }
+                } else {
+                    timelineViewModel.selectAll()
+                }
+            },
+            onMoveSelected = {
+                albumActionMode = AlbumActionMode.MOVE
+            },
+            onCopySelected = {
+                albumActionMode = AlbumActionMode.COPY
+            },
+            onDetailsSelected = {
+                val items = currentSelectedItems()
+                if (items.isNotEmpty()) detailsDialogItems = items
+            },
             onSelect = { dest ->
-                if (!showDock) return@FloatingDock
+                if (!showDock || effectiveSelectionMode) return@FloatingDock
                 activeDestination = dest
                 activeCollection = null
                 dockVisible = true
@@ -874,7 +908,7 @@ private fun GalleryRoot(
             pagerPositionProvider = {
                 (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 2f)
             },
-            onSearchClick = { if (showDock) searchOpen = true },
+            onSearchClick = { if (showDock && !effectiveSelectionMode) searchOpen = true },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()

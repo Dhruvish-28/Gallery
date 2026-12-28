@@ -100,7 +100,6 @@ fun TimelineTopHeader(
     val settings = LocalRustGlassSettings.current
     val glassSurface = RustGlassSurface.glass(if (isDark) 1f else 0f)
     var sortMenuExpanded by remember { mutableStateOf(false) }
-    var selectionMenuExpanded by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -122,122 +121,19 @@ fun TimelineTopHeader(
             label = "top_header_mode",
         ) { inSelection ->
             if (inSelection) {
-                CompositionLocalProvider(LocalSurface provides glassSurface) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp) // TOOL_ITEM = 48
-                            .rustGlass(
-                                shape = CapsuleSquircle,
-                                material = GlassMaterial.REGULAR,
-                                isDark = isDark,
-                                elevationOverride = 10.dp,
-                            )
-                            .padding(horizontal = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        HeaderIconButton(
-                            icon = GalleryIcons.Close,
-                            contentDescription = "Clear selection",
-                            tint = glassSurface.textColor,
-                            onClick = onClearSelection,
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "$selectedCount selected",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = glassSurface.textColor,
-                            modifier = Modifier.weight(1f),
-                        )
-                        HeaderIconButton(
-                            icon = GalleryIcons.SelectAll,
-                            contentDescription = "Select all",
-                            tint = glassSurface.textColor,
-                            onClick = onSelectAll,
-                        )
-                        if (onFavoriteSelected != null) {
-                            HeaderIconButton(
-                                icon = GalleryIcons.FavoriteBorder,
-                                contentDescription = "Favorite selected",
-                                tint = glassSurface.textColor,
-                                onClick = onFavoriteSelected,
-                            )
-                        }
-                        HeaderIconButton(
-                            icon = GalleryIcons.Share,
-                            contentDescription = "Share selected",
-                            tint = settings.accent,
-                            onClick = onShareSelected,
-                        )
-                        if (onDeleteSelected != null) {
-                            HeaderIconButton(
-                                icon = GalleryIcons.Delete,
-                                contentDescription = "Move to trash",
-                                tint = MaterialTheme.colorScheme.error,
-                                onClick = onDeleteSelected,
-                            )
-                        }
-                        if (onMoveSelected != null || onCopySelected != null || onDetailsSelected != null || onAddSelectedToAlbum != null) {
-                            Box {
-                                HeaderIconButton(
-                                    icon = GalleryIcons.MoreVert,
-                                    contentDescription = "More actions",
-                                    tint = glassSurface.textColor,
-                                    onClick = { selectionMenuExpanded = true },
-                                )
-                                DropdownMenu(
-                                    expanded = selectionMenuExpanded,
-                                    onDismissRequest = { selectionMenuExpanded = false },
-                                    shape = squircle(22.dp),
-                                    containerColor = if (isDark) Color(0xEC1E1E22) else Color(0xF0FFFFFF),
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .width(196.dp)
-                                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                                    ) {
-                                        if (onMoveSelected != null) {
-                                            RustMenuRow(
-                                                label = "Move to album…",
-                                                surface = glassSurface,
-                                                accent = settings.accent,
-                                                onClick = {
-                                                    selectionMenuExpanded = false
-                                                    onMoveSelected()
-                                                },
-                                            )
-                                        }
-                                        if (onCopySelected != null || onAddSelectedToAlbum != null) {
-                                            RustMenuRow(
-                                                label = "Copy to album…",
-                                                surface = glassSurface,
-                                                accent = settings.accent,
-                                                onClick = {
-                                                    selectionMenuExpanded = false
-                                                    (onCopySelected ?: onAddSelectedToAlbum)?.invoke()
-                                                },
-                                            )
-                                        }
-                                        if (onDetailsSelected != null) {
-                                            HorizontalDivider(
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                color = glassSurface.separatorColor,
-                                            )
-                                            RustMenuRow(
-                                                label = "Details",
-                                                surface = glassSurface,
-                                                accent = settings.accent,
-                                                onClick = {
-                                                    selectionMenuExpanded = false
-                                                    onDetailsSelected()
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                // Selection actions live in the floating bottom pill; header shows only "N selected".
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "$selectedCount selected",
+                        style = MaterialTheme.typography.displaySmall.copy(fontSize = 26.sp, lineHeight = 30.sp),
+                        color = LocalSurface.current.textColor,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             } else {
                 Row(

@@ -1,8 +1,14 @@
 package com.gallery.app.core.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -15,13 +21,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,6 +60,7 @@ import com.gallery.app.core.designsystem.LocalIsDarkTheme
 import com.gallery.app.core.designsystem.LocalRustGlassSettings
 import com.gallery.app.core.designsystem.RustGlassSurface
 import com.gallery.app.core.designsystem.rustGlass
+import com.gallery.app.core.designsystem.squircle
 import com.gallery.app.core.icons.GalleryIcons
 import com.gallery.app.core.motion.GallerySprings
 import com.gallery.app.core.motion.LocalReducedMotion
@@ -75,14 +86,25 @@ fun FloatingDock(
     onSelect: (GalleryDestination) -> Unit,
     onSearchClick: (() -> Unit)? = null,
     pagerPositionProvider: (() -> Float)? = null,
+    selectionMode: Boolean = false,
+    allSelected: Boolean = false,
+    onClearSelection: (() -> Unit)? = null,
+    onShareSelected: (() -> Unit)? = null,
+    onFavoriteSelected: (() -> Unit)? = null,
+    onDeleteSelected: (() -> Unit)? = null,
+    onSelectAllOrClear: (() -> Unit)? = null,
+    onMoveSelected: (() -> Unit)? = null,
+    onCopySelected: (() -> Unit)? = null,
+    onDetailsSelected: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val isDark = LocalIsDarkTheme.current
     val settings = LocalRustGlassSettings.current
     val reducedMotion = LocalReducedMotion.current
     val haptic = LocalHapticFeedback.current
-    val density = LocalDensity.current
     val surface = RustGlassSurface.glass(if (isDark) 1f else 0f)
+    val effectiveVisible = visible || selectionMode
+    var moreExpanded by remember { mutableStateOf(false) }
 
     val destinations = remember {
         listOf(
@@ -94,17 +116,17 @@ fun FloatingDock(
 
     val selectedIndex = destinations.indexOfFirst { it.destination == selected }.coerceAtLeast(0)
     val barHeight by animateDpAsState(
-        targetValue = if (visible) 62.dp else 48.dp,
-        animationSpec = GallerySprings.resolve(reducedMotion, if (visible) RustTuning.TAB_GROW.spec() else RustTuning.TAB_SHRINK.spec()),
+        targetValue = if (effectiveVisible) 62.dp else 48.dp,
+        animationSpec = GallerySprings.resolve(reducedMotion, if (effectiveVisible) RustTuning.TAB_GROW.spec() else RustTuning.TAB_SHRINK.spec()),
         label = "tab_bar_h",
     )
     val barWidth by animateDpAsState(
-        targetValue = if (visible) 264.dp else 48.dp,
-        animationSpec = GallerySprings.resolve(reducedMotion, if (visible) RustTuning.TAB_GROW.spec() else RustTuning.TAB_SHRINK.spec()),
+        targetValue = if (effectiveVisible) 264.dp else 48.dp,
+        animationSpec = GallerySprings.resolve(reducedMotion, if (effectiveVisible) RustTuning.TAB_GROW.spec() else RustTuning.TAB_SHRINK.spec()),
         label = "tab_bar_w",
     )
     val labelsAlpha by animateFloatAsState(
-        targetValue = if (visible) 1f else 0f,
+        targetValue = if (effectiveVisible) 1f else 0f,
         animationSpec = GallerySprings.resolve(reducedMotion, RustTuning.SNAP.spec()),
         label = "tab_labels_alpha",
     )
@@ -135,9 +157,9 @@ fun FloatingDock(
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (visible) 14.dp else 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (effectiveVisible) 14.dp else 10.dp),
     ) {
-        // Main TabBar capsule (or minimized circular active-tab button)
+        // Main TabBar capsule morphing smoothly between Nav tabs and Selection actions
         Box(
             modifier = Modifier
                 .width(barWidth)
@@ -151,7 +173,7 @@ fun FloatingDock(
                     elevationOverride = 12.dp,
                 )
                 .then(
-                    if (!visible) {
+                    if (!effectiveVisible) {
                         Modifier.clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onSelect(selected)
@@ -162,7 +184,7 @@ fun FloatingDock(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            if (!visible && labelsAlpha < 0.1f) {
+            if (!effectiveVisible && labelsAlpha < 0.1f) {
                 Icon(
                     imageVector = destinations[selectedIndex].icon,
                     contentDescription = selected.label,
@@ -170,12 +192,115 @@ fun FloatingDock(
                     modifier = Modifier.size(23.dp),
                 )
             } else {
-                BoxWithConstraints(
+                AnimatedContent(
+                    targetState = selectionMode,
+                    transitionSpec = {
+                        if (reducedMotion) {
+                            fadeIn(GallerySprings.resolve(true, RustTuning.SNAP.spec())) togetherWith
+                                fadeOut(GallerySprings.resolve(true, RustTuning.SNAP.spec()))
+                        } else {
+                            (fadeIn(RustTuning.SNAP.spec()) + scaleIn(initialScale = 0.94f, animationSpec = RustTuning.SMOOTH.spec())) togetherWith
+                                (fadeOut(RustTuning.SNAP.spec()) + scaleOut(targetScale = 0.94f, animationSpec = RustTuning.SNAP.spec()))
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(4.dp)
-                        .graphicsLayer { alpha = labelsAlpha }
-                        .pointerInput(destinations.size) {
+                        .graphicsLayer { alpha = labelsAlpha },
+                    label = "dock_nav_or_selection",
+                ) { inSelection ->
+                    if (inSelection) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            DockActionItem(
+                                icon = GalleryIcons.Share,
+                                label = "Share",
+                                tint = settings.accent,
+                                onClick = { onShareSelected?.invoke() },
+                                modifier = Modifier.weight(1f),
+                            )
+                            DockActionItem(
+                                icon = GalleryIcons.FavoriteBorder,
+                                label = "Fav",
+                                tint = surface.textColor,
+                                onClick = { onFavoriteSelected?.invoke() },
+                                modifier = Modifier.weight(1f),
+                            )
+                            DockActionItem(
+                                icon = GalleryIcons.Delete,
+                                label = "Delete",
+                                tint = GalleryPalette.Red,
+                                onClick = { onDeleteSelected?.invoke() },
+                                modifier = Modifier.weight(1f),
+                            )
+                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                DockActionItem(
+                                    icon = GalleryIcons.MoreVert,
+                                    label = "More",
+                                    tint = surface.textColor,
+                                    onClick = { moreExpanded = true },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                DropdownMenu(
+                                    expanded = moreExpanded,
+                                    onDismissRequest = { moreExpanded = false },
+                                    shape = squircle(22.dp),
+                                    containerColor = if (isDark) Color(0xEC1E1E22) else Color(0xF0FFFFFF),
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .width(196.dp)
+                                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                                    ) {
+                                        DockMenuRow(
+                                            label = if (allSelected) "Deselect all" else "Select all",
+                                            textColor = surface.textColor,
+                                            onClick = {
+                                                moreExpanded = false
+                                                onSelectAllOrClear?.invoke()
+                                            },
+                                        )
+                                        DockMenuRow(
+                                            label = "Move to album…",
+                                            textColor = surface.textColor,
+                                            onClick = {
+                                                moreExpanded = false
+                                                onMoveSelected?.invoke()
+                                            },
+                                        )
+                                        DockMenuRow(
+                                            label = "Copy to album…",
+                                            textColor = surface.textColor,
+                                            onClick = {
+                                                moreExpanded = false
+                                                onCopySelected?.invoke()
+                                            },
+                                        )
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            color = surface.separatorColor,
+                                        )
+                                        DockMenuRow(
+                                            label = "Details",
+                                            textColor = surface.textColor,
+                                            onClick = {
+                                                moreExpanded = false
+                                                onDetailsSelected?.invoke()
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(4.dp)
+                                .pointerInput(destinations.size) {
                             detectHorizontalDragGestures(
                                 onDragStart = { offset ->
                                     isDragging = true
@@ -302,22 +427,24 @@ fun FloatingDock(
                             }
                         }
                     }
+                    }
+                }
                 }
             }
         }
 
-        // Detached circular Search button (exact match to `TabBar::search` in preview/segments.jpg)
-        if (onSearchClick != null) {
-            val searchSize by animateDpAsState(
-                targetValue = if (visible) 62.dp else 48.dp,
-                animationSpec = GallerySprings.resolve(reducedMotion, if (visible) RustTuning.TAB_GROW.spec() else RustTuning.TAB_SHRINK.spec()),
+        // Detached circular button morphing smoothly between Search and Close (X)
+        if (onSearchClick != null || selectionMode) {
+            val circleSize by animateDpAsState(
+                targetValue = if (effectiveVisible) 62.dp else 48.dp,
+                animationSpec = GallerySprings.resolve(reducedMotion, if (effectiveVisible) RustTuning.TAB_GROW.spec() else RustTuning.TAB_SHRINK.spec()),
                 label = "search_circle_size",
             )
-            val searchInteraction = remember { MutableInteractionSource() }
+            val circleInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
-                    .size(searchSize)
-                    .galleryScaleFeedback(interactionSource = searchInteraction, pressedScale = 1.09f) // SWELL = 0.09
+                    .size(circleSize)
+                    .galleryScaleFeedback(interactionSource = circleInteraction, pressedScale = 1.09f)
                     .trackPressGlow(searchGlow)
                     .rustGlass(
                         shape = CircleShape,
@@ -327,23 +454,109 @@ fun FloatingDock(
                         elevationOverride = 12.dp,
                     )
                     .clickable(
-                        interactionSource = searchInteraction,
+                        interactionSource = circleInteraction,
                         indication = null,
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSearchClick()
+                            if (selectionMode) {
+                                onClearSelection?.invoke()
+                            } else {
+                                onSearchClick?.invoke()
+                            }
                         },
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = GalleryIcons.Search,
-                    contentDescription = "Search",
-                    tint = surface.textColor,
-                    modifier = Modifier.size(if (visible) 24.dp else 20.dp),
-                )
+                AnimatedContent(
+                    targetState = selectionMode,
+                    transitionSpec = {
+                        if (reducedMotion) {
+                            fadeIn(GallerySprings.resolve(true, RustTuning.SNAP.spec())) togetherWith
+                                fadeOut(GallerySprings.resolve(true, RustTuning.SNAP.spec()))
+                        } else {
+                            (fadeIn(RustTuning.SNAP.spec()) + scaleIn(initialScale = 0.72f, animationSpec = RustTuning.SMOOTH.spec())) togetherWith
+                                (fadeOut(RustTuning.SNAP.spec()) + scaleOut(targetScale = 0.72f, animationSpec = RustTuning.SNAP.spec()))
+                        }
+                    },
+                    label = "dock_circle_icon",
+                ) { inSelection ->
+                    Icon(
+                        imageVector = if (inSelection) GalleryIcons.Close else GalleryIcons.Search,
+                        contentDescription = if (inSelection) "Close selection" else "Search",
+                        tint = surface.textColor,
+                        modifier = Modifier.size(if (effectiveVisible) 24.dp else 20.dp),
+                    )
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun DockActionItem(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .clip(CapsuleSquircle)
+            .galleryScaleFeedback(interactionSource = interactionSource, pressedScale = 1.04f)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(21.dp),
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Clip,
+        )
+    }
+}
+
+@Composable
+private fun DockMenuRow(
+    label: String,
+    textColor: Color,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .clip(squircle(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = textColor,
+        )
     }
 }
 
