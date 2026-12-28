@@ -21,7 +21,18 @@ class VideoPreviewSelectorTest {
     )
 
     @Test
-    fun limitsPlaybackToAtMostTwoMostlyVisibleVideos() {
+    fun defaultsSafelyToOneConcurrentPreview() {
+        val candidates = listOf(
+            candidate(id = 1L, visibleFraction = 1.0f, distanceFromCenterPx = 200f),
+            candidate(id = 2L, visibleFraction = 1.0f, distanceFromCenterPx = 50f),
+        )
+        val selected = VideoPreviewSelector.selectActiveVideos(candidates)
+        assertEquals(1, selected.size)
+        assertEquals(listOf(2L), selected.map { it.mediaId })
+    }
+
+    @Test
+    fun limitsPlaybackToAtMostTwoMostlyVisibleVideosWhenAllowed() {
         val candidates = listOf(
             candidate(id = 1L, visibleFraction = 0.45f, distanceFromCenterPx = 10f),  // excluded (< 0.6)
             candidate(id = 2L, visibleFraction = 1.0f, distanceFromCenterPx = 300f),
@@ -29,10 +40,26 @@ class VideoPreviewSelectorTest {
             candidate(id = 4L, visibleFraction = 0.85f, distanceFromCenterPx = 20f),
             candidate(id = 5L, visibleFraction = 1.0f, distanceFromCenterPx = 120f),
         )
-        val selected = VideoPreviewSelector.selectActiveVideos(candidates)
+        val selected = VideoPreviewSelector.selectActiveVideos(
+            candidates = candidates,
+            maxConcurrent = 2,
+        )
         assertEquals(2, selected.size)
-        // Highest visible fraction (1.0f) first, then closest to center (80f before 120f before 300f)
         assertEquals(listOf(3L, 5L), selected.map { it.mediaId })
+    }
+
+    @Test
+    fun skipsExcludedIdsAfterCodecError() {
+        val candidates = listOf(
+            candidate(id = 1L, visibleFraction = 1.0f, distanceFromCenterPx = 10f),
+            candidate(id = 2L, visibleFraction = 1.0f, distanceFromCenterPx = 60f),
+        )
+        val selected = VideoPreviewSelector.selectActiveVideos(
+            candidates = candidates,
+            maxConcurrent = 1,
+            excludedIds = setOf(1L),
+        )
+        assertEquals(listOf(2L), selected.map { it.mediaId })
     }
 
     @Test
@@ -51,7 +78,10 @@ class VideoPreviewSelectorTest {
             candidate(id = 10L, visibleFraction = 0.9f, distanceFromCenterPx = 60f),
             candidate(id = 20L, visibleFraction = 0.95f, distanceFromCenterPx = 100f),
         )
-        val selected = VideoPreviewSelector.selectActiveVideos(candidates)
+        val selected = VideoPreviewSelector.selectActiveVideos(
+            candidates = candidates,
+            maxConcurrent = 2,
+        )
         assertEquals(listOf(10L, 20L), selected.map { it.mediaId })
     }
 

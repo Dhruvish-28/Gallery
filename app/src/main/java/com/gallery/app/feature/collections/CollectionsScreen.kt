@@ -498,7 +498,11 @@ fun TrashScreen(
                 contentPadding = PaddingValues(bottom = 110.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                items(items = items, key = { it.id }) { item ->
+                items(
+                    items = items,
+                    key = { it.id },
+                    contentType = { if (it.isVideo) "video" else "image" },
+                ) { item ->
                     val daysLeft = MediaStoreOps.remainingTrashDays(item.dateTrashedMs)
                     val req = remember(item.id, thumbPx) {
                         ImageRequest.Builder(context)

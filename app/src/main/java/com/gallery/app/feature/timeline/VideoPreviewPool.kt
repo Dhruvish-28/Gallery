@@ -1,7 +1,10 @@
 package com.gallery.app.feature.timeline
 
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Matrix
+import android.os.Build
+import android.util.Log
 import android.view.TextureView
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.MutableState
@@ -11,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem as ExoMediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
@@ -22,31 +26,61 @@ data class VisibleVideoCandidate(
     val contentUri: String,
     val visibleFraction: Float,
     val distanceFromCenterPx: Float,
+    val mimeType: String = "",
+    val width: Int = 0,
+    val height: Int = 0,
 )
 
 /**
- * Pure selection logic deciding which visible videos earn one of the 2 preview decoder slots.
+ * Pure selection logic deciding which visible videos earn a preview decoder slot.
+ *
+ * Defaults safely to [DEFAULT_CONCURRENT_PREVIEWS] (1) so phones with limited hardware
+ * decoders never stutter or fail; devices confirmed capable can pass 2.
  */
 object VideoPreviewSelector {
+    const val DEFAULT_CONCURRENT_PREVIEWS = 1
     const val MAX_CONCURRENT_PREVIEWS = 2
     const val MIN_VISIBLE_FRACTION = 0.6f
 
+    /**
+     * Conservative runtime gate: allow 2 simultaneous previews only on Android 12+
+     * non-low-RAM devices; otherwise keep 1 decoder active at a time.
+     */
+    fun recommendedConcurrency(context: Context): Int {
+        return try {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val isLowRam = am?.isLowRamDevice ?: true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isLowRam) {
+                MAX_CONCURRENT_PREVIEWS
+            } else {
+                DEFAULT_CONCURRENT_PREVIEWS
+            }
+        } catch (_: Throwable) {
+            DEFAULT_CONCURRENT_PREVIEWS
+        }
+    }
+
     fun selectActiveVideos(
         candidates: List<VisibleVideoCandidate>,
-        maxConcurrent: Int = MAX_CONCURRENT_PREVIEWS,
+        maxConcurrent: Int = DEFAULT_CONCURRENT_PREVIEWS,
         minVisibleFraction: Float = MIN_VISIBLE_FRACTION,
+        excludedIds: Set<Long> = emptySet(),
     ): List<VisibleVideoCandidate> {
         if (candidates.isEmpty() || maxConcurrent <= 0) return emptyList()
         val seen = HashSet<Long>(candidates.size)
         return candidates
             .asSequence()
-            .filter { it.visibleFraction >= minVisibleFraction && seen.add(it.mediaId) }
+            .filter {
+                it.visibleFraction >= minVisibleFraction &&
+                    it.mediaId !in excludedIds &&
+                    seen.add(it.mediaId)
+            }
             .sortedWith(
                 compareByDescending<VisibleVideoCandidate> { it.visibleFraction }
                     .thenBy { it.distanceFromCenterPx }
                     .thenBy { it.mediaId },
             )
-            .take(maxConcurrent)
+            .take(maxConcurrent.coerceAtMost(MAX_CONCURRENT_PREVIEWS))
             .toList()
     }
 }
@@ -58,6 +92,8 @@ class VideoPreviewSlot(
     val mediaId: Long,
     val contentUri: String,
     val player: ExoPlayer,
+    private val metaLabel: String,
+    private val onPreviewError: (Long) -> Unit,
 ) {
     val firstFrameReady: MutableState<Boolean> = mutableStateOf(false)
     var videoWidth: Int = 0
@@ -76,6 +112,17 @@ class VideoPreviewSlot(
                 videoHeight = videoSize.height
                 applyCenterCrop()
             }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            // Never show a black box or crash — record diagnostics and fall back to still frame.
+            Log.w(
+                TAG,
+                "Preview unavailable [$metaLabel] device=${Build.MANUFACTURER} ${Build.MODEL} " +
+                    "sdk=${Build.VERSION.SDK_INT} code=${error.errorCodeName}: ${error.message}",
+            )
+            firstFrameReady.value = false
+            onPreviewError(mediaId)
         }
     }
 
@@ -153,23 +200,35 @@ class VideoPreviewSlot(
         } catch (_: Throwable) {
         }
     }
+
+    companion object {
+        private const val TAG = "GalleryVideoPreview"
+    }
 }
 
 /**
- * Manages at most [VideoPreviewSelector.MAX_CONCURRENT_PREVIEWS] concurrent muted, looping
- * ExoPlayer instances for video thumbnails in the Timeline grid.
+ * Manages a small reused ExoPlayer pool (default 1 concurrent, up to 2 on capable devices)
+ * for muted, looping previews in the Timeline and Album grids.
+ *
+ * Any codec/resolution/URI failure releases the decoder cleanly, adds the clip to
+ * [failedIds] for this session so hardware codecs aren't hammered repeatedly, and keeps
+ * the Coil still frame + duration badge intact with zero black flash or crash.
  */
 class VideoPreviewPool(
     private val context: Context,
+    val maxConcurrent: Int = VideoPreviewSelector.recommendedConcurrency(context),
 ) {
-    private val slots = LinkedHashMap<Long, VideoPreviewSlot>(VideoPreviewSelector.MAX_CONCURRENT_PREVIEWS)
+    private val slots = LinkedHashMap<Long, VideoPreviewSlot>(maxConcurrent.coerceAtLeast(1))
+    val failedIds = HashSet<Long>()
 
-    /** Observable map updated only when scrolling settles or playback pauses (never mid-fling). */
+    /** Observable map updated only when scrolling settles, a preview errors, or playback pauses. */
     var activeSlots by mutableStateOf<Map<Long, VideoPreviewSlot>>(emptyMap())
         private set
 
     fun syncActiveVideos(targets: List<VisibleVideoCandidate>) {
-        val targetList = targets.take(VideoPreviewSelector.MAX_CONCURRENT_PREVIEWS)
+        val targetList = targets
+            .filter { it.mediaId !in failedIds }
+            .take(maxConcurrent.coerceAtLeast(1))
         val targetIds = targetList.mapTo(HashSet(targetList.size)) { it.mediaId }
 
         var changed = false
@@ -185,17 +244,36 @@ class VideoPreviewPool(
 
         for (candidate in targetList) {
             if (candidate.mediaId in slots) continue
-            if (slots.size >= VideoPreviewSelector.MAX_CONCURRENT_PREVIEWS) break
-            val player = createMutedLoopingPlayer(candidate.contentUri) ?: continue
+            if (slots.size >= maxConcurrent) break
+            val meta = "id=${candidate.mediaId} mime=${candidate.mimeType} ${candidate.width}x${candidate.height}"
+            val player = createMutedLoopingPlayer(candidate.contentUri)
+            if (player == null) {
+                failedIds.add(candidate.mediaId)
+                Log.w("GalleryVideoPreview", "Could not create ExoPlayer [$meta]")
+                continue
+            }
             slots[candidate.mediaId] = VideoPreviewSlot(
                 mediaId = candidate.mediaId,
                 contentUri = candidate.contentUri,
                 player = player,
+                metaLabel = meta,
+                onPreviewError = { failedId ->
+                    handleSlotFailure(failedId)
+                },
             )
             changed = true
         }
 
         if (changed) {
+            activeSlots = slots.toMap()
+        }
+    }
+
+    private fun handleSlotFailure(mediaId: Long) {
+        failedIds.add(mediaId)
+        val slot = slots.remove(mediaId)
+        if (slot != null) {
+            slot.release()
             activeSlots = slots.toMap()
         }
     }
@@ -220,6 +298,7 @@ class VideoPreviewPool(
                     trackSelectionParameters = trackSelectionParameters
                         .buildUpon()
                         .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                        .setMaxVideoSize(1280, 1280)
                         .build()
                     setMediaItem(ExoMediaItem.fromUri(contentUri))
                     prepare()

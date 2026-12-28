@@ -625,7 +625,11 @@ private fun PhotoPickerStrip(
         verticalArrangement = Arrangement.spacedBy(2.dp),
         modifier = modifier.fillMaxWidth(),
     ) {
-        items(items = photos, key = { it.id }) { item ->
+        items(
+            items = photos,
+            key = { it.id },
+            contentType = { if (it.isVideo) "video" else "image" },
+        ) { item ->
             val idx = selected.indexOfFirst { it.id == item.id }
             val isPicked = idx >= 0
             val req = remember(item.id, thumbnailPx) {

@@ -353,6 +353,9 @@ private fun TimelineMediaSurface(
                     contentUri = entry.item.contentUri,
                     visibleFraction = computeVisibleFraction(top, bottom, vpTop, vpBottom),
                     distanceFromCenterPx = distanceToViewportCenter(top, bottom, vpCenter),
+                    mimeType = entry.item.mimeType,
+                    width = entry.item.width,
+                    height = entry.item.height,
                 )
             }
         } else {
@@ -375,6 +378,9 @@ private fun TimelineMediaSurface(
                                     contentUri = tile.item.contentUri,
                                     visibleFraction = fraction,
                                     distanceFromCenterPx = dist,
+                                    mimeType = tile.item.mimeType,
+                                    width = tile.item.width,
+                                    height = tile.item.height,
                                 ),
                             )
                         }
@@ -382,7 +388,13 @@ private fun TimelineMediaSurface(
                 }
             }
         }
-        videoPreviewPool.syncActiveVideos(VideoPreviewSelector.selectActiveVideos(candidates))
+        videoPreviewPool.syncActiveVideos(
+            VideoPreviewSelector.selectActiveVideos(
+                candidates = candidates,
+                maxConcurrent = videoPreviewPool.maxConcurrent,
+                excludedIds = videoPreviewPool.failedIds,
+            ),
+        )
     }
 
     val scrollFractionState = remember(uiState.layoutMode, uiState.entries.size) {

@@ -37,8 +37,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.request.crossfade
+import coil3.size.Precision
+import coil3.size.Size
 import com.gallery.app.core.designsystem.CapsuleSquircle
 import com.gallery.app.core.designsystem.GlassMaterial
 import com.gallery.app.core.designsystem.LocalIsDarkTheme
@@ -188,6 +196,13 @@ fun SearchScreen(
                 )
             }
         } else {
+            val context = LocalContext.current
+            val density = LocalDensity.current
+            val configuration = LocalConfiguration.current
+            val thumbPx = remember(configuration.screenWidthDp) {
+                val widthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
+                ((widthPx - with(density) { 4.dp.toPx() }) / 3f).toInt().coerceIn(96, 480)
+            }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -195,9 +210,23 @@ fun SearchScreen(
                 contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                itemsIndexed(items = results, key = { _, item -> item.id }) { idx, item ->
+                itemsIndexed(
+                    items = results,
+                    key = { _, item -> item.id },
+                    contentType = { _, item -> if (item.isVideo) "video" else "image" },
+                ) { idx, item ->
+                    val request = remember(item.id, thumbPx) {
+                        ImageRequest.Builder(context)
+                            .data(item.contentUri)
+                            .size(Size(thumbPx, thumbPx))
+                            .precision(Precision.INEXACT)
+                            .allowHardware(true)
+                            .crossfade(false)
+                            .memoryCacheKey("thumb_${item.id}_$thumbPx")
+                            .build()
+                    }
                     AsyncImage(
-                        model = item.contentUri,
+                        model = request,
                         contentDescription = item.displayName,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
