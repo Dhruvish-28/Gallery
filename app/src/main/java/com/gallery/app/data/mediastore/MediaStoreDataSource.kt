@@ -101,7 +101,7 @@ class MediaStoreDataSource(
             MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString(),
         )
 
-        val items = ArrayList<MediaItem>(512)
+        var items = ArrayList<MediaItem>(512)
         val cursor = try {
             if (hasApi30) {
                 val args = Bundle().apply {
@@ -128,6 +128,9 @@ class MediaStoreDataSource(
         }
 
         cursor?.use { c ->
+            if (c.count > items.size) {
+                items = ArrayList(c.count)
+            }
             val idIdx = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
             val nameIdx = c.getColumnIndex(MediaStore.Files.FileColumns.DISPLAY_NAME)
             val mimeIdx = c.getColumnIndex(MediaStore.Files.FileColumns.MIME_TYPE)
@@ -223,13 +226,16 @@ class MediaStoreDataSource(
             putStringArray(ContentResolver.QUERY_ARG_SORT_COLUMNS, arrayOf(MediaStore.MediaColumns.DATE_EXPIRES))
             putInt(ContentResolver.QUERY_ARG_SORT_DIRECTION, ContentResolver.QUERY_SORT_DIRECTION_DESCENDING)
         }
-        val items = ArrayList<MediaItem>()
+        var items = ArrayList<MediaItem>()
         val cursor = try {
             contentResolver.query(filesUri, projection, args, null)
         } catch (_: Throwable) {
             return@withContext emptyList()
         }
         cursor?.use { c ->
+            if (c.count > 0) {
+                items = ArrayList(c.count)
+            }
             val idIdx = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
             val nameIdx = c.getColumnIndex(MediaStore.Files.FileColumns.DISPLAY_NAME)
             val mimeIdx = c.getColumnIndex(MediaStore.Files.FileColumns.MIME_TYPE)

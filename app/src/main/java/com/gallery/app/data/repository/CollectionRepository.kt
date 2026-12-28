@@ -63,6 +63,7 @@ class CollectionRepository(
             mediaStoreDataSource.observeChanges()
                 .onStart { emit(Unit) }
                 .map { mediaStoreDataSource.queryTrashedMedia() }
+                .onStart { emit(emptyList()) } // Don't block Collections render on initial trash scan
                 .flowOn(Dispatchers.IO)
         } else {
             metaDao.observeTrashEntries().map { entries ->

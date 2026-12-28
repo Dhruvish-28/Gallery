@@ -64,7 +64,10 @@ class GalleryApp : Application(), SingletonImageLoader.Factory {
             mediaStoreDataSource = mediaStoreDataSource,
             metaDao = database.metaDao(),
         )
-        // Automatically purge expired 30-day API-29 local trash entries on startup
+        // Pre-warm MediaStore scan & purge expired 30-day local trash in parallel on IO
+        appScope.launch {
+            mediaRepository.prewarmIfPermitted(this@GalleryApp)
+        }
         appScope.launch {
             collectionRepository.purgeExpiredTrashEntries()
         }
@@ -72,8 +75,8 @@ class GalleryApp : Application(), SingletonImageLoader.Factory {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun newImageLoader(context: PlatformContext): ImageLoader {
-        // Bound parallel decoding so fast flings don't saturate CPU cores or stall UI frames
-        val decoderDispatcher = Dispatchers.IO.limitedParallelism(4)
+        // Video frame extraction is skipped during fast flings, so 6 threads fill photo grids rapidly
+        val decoderDispatcher = Dispatchers.IO.limitedParallelism(6)
         return ImageLoader.Builder(context)
             .components {
                 add(VideoFrameDecoder.Factory())
@@ -89,7 +92,7 @@ class GalleryApp : Application(), SingletonImageLoader.Factory {
             .diskCachePolicy(CachePolicy.ENABLED)
             .memoryCache {
                 MemoryCache.Builder()
-                    .maxSizePercent(context, percent = 0.28)
+                    .maxSizePercent(context, percent = 0.30)
                     .build()
             }
             .diskCache {
