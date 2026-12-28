@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Back card separated from front card by a crisp transparent gap -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M34.88,67.81 L33.88,66.31 L33.19,64.65 L27.91,43.34 L27.83,41.54 L28.21,39.32 L28.91,37.65 L30.20,35.81 L31.19,34.88 L32.29,34.10 L34.35,33.19 L54.78,28.09 L56.56,27.82 L57.91,27.86 L59.68,28.21 L60.94,28.70 L62.49,29.63 L63.51,30.52 L64.66,31.91 L65.32,33.09 L65.93,34.79 L46.70,34.90 L44.97,35.03 L43.27,35.41 L41.65,36.03 L40.14,36.89 L38.78,37.96 L37.58,39.21 L36.58,40.63 L35.59,42.72 L35.13,44.40 L34.91,46.12 L34.90,67.30 Z" />
+
+    <!-- Front card silhouette with sun & mountains punched out as transparent gaps -->
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M46.70,37.50 L67.30,37.50 A9.20,9.20 0 0 1 76.50,46.70 L76.50,67.30 A9.20,9.20 0 0 1 67.30,76.50 L46.70,76.50 A9.20,9.20 0 0 1 37.50,67.30 L37.50,46.70 A9.20,9.20 0 0 1 46.70,37.50 Z M44.10,48.80 A4.10,4.10 0 1 0 52.30,48.80 A4.10,4.10 0 1 0 44.10,48.80 Z M42.90,70.20 C41.80,70.20 41.30,69.30 41.88,68.38 L48.65,57.55 Q49.85,55.65 51.20,57.42 L54.90,62.25 L60.35,53.20 Q61.60,51.12 62.90,53.18 L72.08,68.35 Q72.68,70.20 71.05,70.20 Z" />
+</vector>
