@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -186,17 +187,21 @@ fun EditorScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 10.dp)
                 .onSizeChanged { previewSize = it }
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onPress = {
-                            if (activeTab != EditorTab.CROP) {
-                                showOriginal = true
-                                tryAwaitRelease()
-                                showOriginal = false
-                            }
-                        },
-                    )
-                },
+                .then(
+                    if (activeTab != EditorTab.CROP) {
+                        Modifier.pointerInput(activeTab) {
+                            detectTapGestures(
+                                onPress = {
+                                    showOriginal = true
+                                    tryAwaitRelease()
+                                    showOriginal = false
+                                },
+                            )
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
             contentAlignment = Alignment.Center,
         ) {
             AsyncImage(
@@ -215,8 +220,14 @@ fun EditorScreen(
             )
 
             if (activeTab == EditorTab.CROP && !showOriginal && previewSize.width > 0) {
+                val orientedSwap = state.rotationQuarterTurns % 2 != 0
+                val imgW = if (orientedSwap) item.height.coerceAtLeast(1) else item.width.coerceAtLeast(1)
+                val imgH = if (orientedSwap) item.width.coerceAtLeast(1) else item.height.coerceAtLeast(1)
                 CropOverlay(
                     crop = state.crop,
+                    aspectRatio = state.aspectPreset.ratio,
+                    imageWidth = imgW,
+                    imageHeight = imgH,
                     onCropChange = { updated -> state = state.copy(crop = updated) },
                     onCommit = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
                     modifier = Modifier.fillMaxSize(),
@@ -423,82 +434,181 @@ fun EditorScreen(
     }
 }
 
+private fun computeFittedImageRect(
+    containerW: Float,
+    containerH: Float,
+    imageW: Int,
+    imageH: Int,
+): androidx.compose.ui.geometry.Rect {
+    if (containerW <= 0f || containerH <= 0f || imageW <= 0 || imageH <= 0) {
+        return androidx.compose.ui.geometry.Rect(0f, 0f, containerW, containerH)
+    }
+    val imgAspect = imageW.toFloat() / imageH.toFloat()
+    val boxAspect = containerW / containerH
+    val drawW: Float
+    val drawH: Float
+    if (imgAspect > boxAspect) {
+        drawW = containerW
+        drawH = containerW / imgAspect
+    } else {
+        drawH = containerH
+        drawW = containerH * imgAspect
+    }
+    val left = (containerW - drawW) * 0.5f
+    val top = (containerH - drawH) * 0.5f
+    return androidx.compose.ui.geometry.Rect(left, top, left + drawW, top + drawH)
+}
+
 @Composable
 private fun CropOverlay(
     crop: NormalizedCropRect,
+    aspectRatio: Float?,
+    imageWidth: Int,
+    imageHeight: Int,
     onCropChange: (NormalizedCropRect) -> Unit,
     onCommit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Keep live state references so pointerInput(Unit) NEVER cancels mid-drag when crop updates!
+    val latestCrop by rememberUpdatedState(crop)
+    val latestAspect by rememberUpdatedState(aspectRatio)
+    val latestImgW by rememberUpdatedState(imageWidth)
+    val latestImgH by rememberUpdatedState(imageHeight)
+    val latestOnCropChange by rememberUpdatedState(onCropChange)
+    val latestOnCommit by rememberUpdatedState(onCommit)
+
     Canvas(
-        modifier = modifier.pointerInput(crop) {
+        modifier = modifier.pointerInput(Unit) {
             var handle = 0 // 1=TL, 2=TR, 3=BL, 4=BR, 5=MOVE
+            val touchRadiusPx = 32.dp.toPx()
+            val touchRadiusSq = touchRadiusPx * touchRadiusPx
             detectDragGestures(
                 onDragStart = { start ->
-                    val nx = (start.x / size.width).coerceIn(0f, 1f)
-                    val ny = (start.y / size.height).coerceIn(0f, 1f)
-                    val dTL = (nx - crop.left) * (nx - crop.left) + (ny - crop.top) * (ny - crop.top)
-                    val dTR = (nx - crop.right) * (nx - crop.right) + (ny - crop.top) * (ny - crop.top)
-                    val dBL = (nx - crop.left) * (nx - crop.left) + (ny - crop.bottom) * (ny - crop.bottom)
-                    val dBR = (nx - crop.right) * (nx - crop.right) + (ny - crop.bottom) * (ny - crop.bottom)
+                    val rect = computeFittedImageRect(
+                        size.width.toFloat(),
+                        size.height.toFloat(),
+                        latestImgW,
+                        latestImgH,
+                    )
+                    val c = latestCrop
+                    val l = rect.left + c.left * rect.width
+                    val t = rect.top + c.top * rect.height
+                    val r = rect.left + c.right * rect.width
+                    val b = rect.top + c.bottom * rect.height
+
+                    fun distSq(px: Float, py: Float): Float {
+                        val dx = start.x - px
+                        val dy = start.y - py
+                        return dx * dx + dy * dy
+                    }
+
+                    val dTL = distSq(l, t)
+                    val dTR = distSq(r, t)
+                    val dBL = distSq(l, b)
+                    val dBR = distSq(r, b)
+                    val best = minOf(dTL, dTR, dBL, dBR)
                     handle = when {
-                        dTL < 0.015f -> 1
-                        dTR < 0.015f -> 2
-                        dBL < 0.015f -> 3
-                        dBR < 0.015f -> 4
-                        nx in crop.left..crop.right && ny in crop.top..crop.bottom -> 5
+                        best <= touchRadiusSq && best == dTL -> 1
+                        best <= touchRadiusSq && best == dTR -> 2
+                        best <= touchRadiusSq && best == dBL -> 3
+                        best <= touchRadiusSq && best == dBR -> 4
+                        start.x in l..r && start.y in t..b -> 5
                         else -> 0
                     }
                 },
                 onDragEnd = {
+                    if (handle != 0) latestOnCommit()
                     handle = 0
-                    onCommit()
+                },
+                onDragCancel = {
+                    handle = 0
                 },
                 onDrag = { change, drag ->
+                    if (handle == 0) return@detectDragGestures
                     change.consume()
-                    val dx = drag.x / size.width
-                    val dy = drag.y / size.height
-                    val updated = when (handle) {
-                        1 -> crop.copy(left = crop.left + dx, top = crop.top + dy)
-                        2 -> crop.copy(right = crop.right + dx, top = crop.top + dy)
-                        3 -> crop.copy(left = crop.left + dx, bottom = crop.bottom + dy)
-                        4 -> crop.copy(right = crop.right + dx, bottom = crop.bottom + dy)
+                    val rect = computeFittedImageRect(
+                        size.width.toFloat(),
+                        size.height.toFloat(),
+                        latestImgW,
+                        latestImgH,
+                    )
+                    val rw = rect.width.coerceAtLeast(1f)
+                    val rh = rect.height.coerceAtLeast(1f)
+                    val dx = drag.x / rw
+                    val dy = drag.y / rh
+                    val c = latestCrop
+                    val minSize = 0.12f
+                    val raw = when (handle) {
+                        1 -> c.copy(
+                            left = (c.left + dx).coerceIn(0f, c.right - minSize),
+                            top = (c.top + dy).coerceIn(0f, c.bottom - minSize),
+                        )
+                        2 -> c.copy(
+                            right = (c.right + dx).coerceIn(c.left + minSize, 1f),
+                            top = (c.top + dy).coerceIn(0f, c.bottom - minSize),
+                        )
+                        3 -> c.copy(
+                            left = (c.left + dx).coerceIn(0f, c.right - minSize),
+                            bottom = (c.bottom + dy).coerceIn(c.top + minSize, 1f),
+                        )
+                        4 -> c.copy(
+                            right = (c.right + dx).coerceIn(c.left + minSize, 1f),
+                            bottom = (c.bottom + dy).coerceIn(c.top + minSize, 1f),
+                        )
                         5 -> {
-                            val w = crop.width
-                            val h = crop.height
-                            val nl = (crop.left + dx).coerceIn(0f, 1f - w)
-                            val nt = (crop.top + dy).coerceIn(0f, 1f - h)
+                            val w = c.width
+                            val h = c.height
+                            val nl = (c.left + dx).coerceIn(0f, 1f - w)
+                            val nt = (c.top + dy).coerceIn(0f, 1f - h)
                             NormalizedCropRect(nl, nt, nl + w, nt + h)
                         }
-                        else -> crop
+                        else -> c
                     }.clamped()
-                    onCropChange(updated)
+
+                    val targetRatio = latestAspect
+                    val updated = if (targetRatio != null && handle in 1..4) {
+                        // Lock pixel aspect ratio relative to actual image dimensions
+                        val desiredNormRatio = targetRatio / (rw / rh).coerceAtLeast(0.01f)
+                        val w = raw.width.coerceAtLeast(minSize)
+                        val h = (w / desiredNormRatio).coerceIn(minSize, 1f)
+                        when (handle) {
+                            1 -> NormalizedCropRect((c.right - w).coerceAtLeast(0f), (c.bottom - h).coerceAtLeast(0f), c.right, c.bottom)
+                            2 -> NormalizedCropRect(c.left, (c.bottom - h).coerceAtLeast(0f), (c.left + w).coerceAtMost(1f), c.bottom)
+                            3 -> NormalizedCropRect((c.right - w).coerceAtLeast(0f), c.top, c.right, (c.top + h).coerceAtMost(1f))
+                            else -> NormalizedCropRect(c.left, c.top, (c.left + w).coerceAtMost(1f), (c.top + h).coerceAtMost(1f))
+                        }.clamped()
+                    } else {
+                        raw
+                    }
+                    latestOnCropChange(updated)
                 },
             )
         },
     ) {
-        val l = crop.left * size.width
-        val t = crop.top * size.height
-        val r = crop.right * size.width
-        val b = crop.bottom * size.height
-        val shade = Color.Black.copy(alpha = 0.52f)
-        // Outer dimmed scrim
-        drawRect(shade, Offset.Zero, Size(size.width, t))
-        drawRect(shade, Offset(0f, b), Size(size.width, size.height - b))
-        drawRect(shade, Offset(0f, t), Size(l, b - t))
-        drawRect(shade, Offset(r, t), Size(size.width - r, b - t))
-        // Crisp amber border + rule-of-thirds guides
-        drawRect(GalleryPalette.DarkAccent, Offset(l, t), Size(r - l, b - t), style = Stroke(width = 2.dp.toPx()))
-        val guideColor = Color.White.copy(alpha = 0.35f)
+        val rect = computeFittedImageRect(size.width, size.height, imageWidth, imageHeight)
+        val l = rect.left + crop.left * rect.width
+        val t = rect.top + crop.top * rect.height
+        val r = rect.left + crop.right * rect.width
+        val b = rect.top + crop.bottom * rect.height
+        val shade = Color.Black.copy(alpha = 0.56f)
+        // Outer dimmed scrim relative to actual fitted image bounds
+        drawRect(shade, Offset(rect.left, rect.top), Size(rect.width, (t - rect.top).coerceAtLeast(0f)))
+        drawRect(shade, Offset(rect.left, b), Size(rect.width, (rect.bottom - b).coerceAtLeast(0f)))
+        drawRect(shade, Offset(rect.left, t), Size((l - rect.left).coerceAtLeast(0f), (b - t).coerceAtLeast(0f)))
+        drawRect(shade, Offset(r, t), Size((rect.right - r).coerceAtLeast(0f), (b - t).coerceAtLeast(0f)))
+        // Crisp border + rule-of-thirds guides
+        drawRect(GalleryPalette.DarkAccent, Offset(l, t), Size((r - l).coerceAtLeast(1f), (b - t).coerceAtLeast(1f)), style = Stroke(width = 2.dp.toPx()))
+        val guideColor = Color.White.copy(alpha = 0.38f)
         for (i in 1..2) {
             val gx = l + (r - l) * i / 3f
             val gy = t + (b - t) * i / 3f
             drawLine(guideColor, Offset(gx, t), Offset(gx, b), strokeWidth = 1.dp.toPx())
             drawLine(guideColor, Offset(l, gy), Offset(r, gy), strokeWidth = 1.dp.toPx())
         }
-        // Corner handles
-        val cornerR = 6.dp.toPx()
+        // Crisp corner handles
+        val cornerR = 7.dp.toPx()
         listOf(Offset(l, t), Offset(r, t), Offset(l, b), Offset(r, b)).forEach { pt ->
+            drawCircle(Color.White, radius = cornerR + 1.5.dp.toPx(), center = pt)
             drawCircle(GalleryPalette.DarkAccent, radius = cornerR, center = pt)
         }
     }
