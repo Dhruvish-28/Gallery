@@ -87,7 +87,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
+import coil3.memory.MemoryCache
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.request.crossfade
@@ -561,6 +564,7 @@ fun TimelineMediaSurface(
                                 selected = selected,
                                 showCheckBadge = uiState.isSelectionMode,
                                 showDurationLabel = uiState.columnCount <= 4,
+                                deferVideoDecode = entry.item.isVideo && isCurrentlyScrolling,
                                 previewSlot = previewSlot,
                                 onCoordsChanged = { coords ->
                                     tileCoords[entry.flatIndex] = coords
@@ -623,6 +627,7 @@ fun TimelineMediaSurface(
                                         selected = selected,
                                         showCheckBadge = uiState.isSelectionMode,
                                         showDurationLabel = uiState.columnCount <= 4,
+                                        deferVideoDecode = tile.item.isVideo && isCurrentlyScrolling,
                                         previewSlot = previewSlot,
                                         onCoordsChanged = { coords ->
                                             tileCoords[tile.flatIndex] = coords
@@ -718,6 +723,7 @@ private fun MediaGridTile(
     selected: Boolean,
     showCheckBadge: Boolean,
     showDurationLabel: Boolean,
+    deferVideoDecode: Boolean = false,
     previewSlot: VideoPreviewSlot? = null,
     onCoordsChanged: (LayoutCoordinates) -> Unit,
     onClick: () -> Unit,
@@ -758,15 +764,28 @@ private fun MediaGridTile(
     }
     val cornerDp = if (selected) 10.dp else 0.dp
 
-    val imageRequest = remember(item.id, thumbnailPx) {
-        ImageRequest.Builder(context)
+    val cacheKey = remember(item.id, thumbnailPx) { "thumb_${item.id}_$thumbnailPx" }
+    // During active fast fling, skip expensive MediaMetadataRetriever video frame extraction
+    // for uncached videos so image decoder threads are NEVER starved (no blank photo tiles!).
+    // Cached video frames still render instantaneously via MemoryCache.
+    val imageRequest = remember(item.id, thumbnailPx, deferVideoDecode) {
+        val builder = ImageRequest.Builder(context)
             .data(item.contentUri)
             .size(Size(thumbnailPx, thumbnailPx))
             .precision(Precision.INEXACT)
             .allowHardware(true)
             .crossfade(false)
-            .memoryCacheKey("thumb_${item.id}_$thumbnailPx")
-            .build()
+            .memoryCacheKey(cacheKey)
+        if (deferVideoDecode) {
+            val isCached = SingletonImageLoader.get(context)
+                .memoryCache
+                ?.get(MemoryCache.Key(cacheKey)) != null
+            if (!isCached) {
+                builder.memoryCachePolicy(CachePolicy.READ_ONLY)
+                    .diskCachePolicy(CachePolicy.DISABLED)
+            }
+        }
+        builder.build()
     }
 
     Box(
