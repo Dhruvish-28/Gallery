@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -124,7 +126,8 @@ fun EditorScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF0E0E10)),
+            .background(Color(0xFF0E0E10))
+            .displayCutoutPadding(),
     ) {
         // Top liquid-glass header bar
         Row(
@@ -180,12 +183,13 @@ fun EditorScreen(
             }
         }
 
-        // Live preview canvas + crop overlay
+        // Live preview canvas + crop overlay (clipToBounds prevents rotated images bleeding over bars!)
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 10.dp)
+                .clipToBounds()
                 .onSizeChanged { previewSize = it }
                 .then(
                     if (activeTab != EditorTab.CROP) {
@@ -258,14 +262,15 @@ fun EditorScreen(
             }
         }
 
-        // Controls panel
+        // Controls panel: glass background extends behind nav bar, content padded safely inside
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .viewerGlass(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 16.dp)
+                .padding(top = 14.dp, bottom = 12.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             when (activeTab) {
                 EditorTab.CROP -> {
