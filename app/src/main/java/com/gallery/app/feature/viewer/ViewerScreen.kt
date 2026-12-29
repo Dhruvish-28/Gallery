@@ -312,11 +312,12 @@ fun ViewerScreen(
                     val tx = lerp(sourceCenterOffset.x, 0f, openFactor) + dragOffsetX.value
                     val ty = lerp(sourceCenterOffset.y, 0f, openFactor) + dragOffsetY.value
 
-                    // Animate strictly with GPU scale/translation — no per-frame dynamic corner clip!
+                    // Animate strictly with GPU scale/translation/alpha — dissolve smoothly into tile on close
                     scaleX = totalScale
                     scaleY = totalScale
                     translationX = tx
                     translationY = ty
+                    alpha = (openFactor / 0.35f).coerceIn(0f, 1f)
                     transformOrigin = TransformOrigin.Center
                 }
                 .pointerInput(currentZoom, isDismissing) {
@@ -579,25 +580,19 @@ private fun ZoomablePhotoPage(
     val placeholderKey = remember(item.id, thumbnailPxHint) {
         if (thumbnailPxHint > 0) "thumb_${item.id}_$thumbnailPxHint" else null
     }
-    // Flagship 2-stage pipeline:
-    // Stage 1: Instant thumbnail placeholder -> fast screen-capped 2048px base image (never 50MB raw Size.ORIGINAL).
-    // Stage 2: BitmapRegionDecoder decodes ONLY the visible cropped region on IO when zoomed > 1.35x.
-    val imageRequest = remember(item.id, item.contentUri, allowFullResDecode, placeholderKey, thumbnailPxHint) {
+    // Single unified screen-capped 2048px request with instant thumbnail placeholder:
+    // eliminates the 2-step "small thumbnail -> snap to full image" jump on open.
+    val imageRequest = remember(item.id, item.contentUri, placeholderKey) {
         ImageRequest.Builder(context)
             .data(item.contentUri)
             .apply {
                 if (placeholderKey != null) {
                     placeholderMemoryCacheKey(placeholderKey)
                 }
-                if (!allowFullResDecode && thumbnailPxHint > 0) {
-                    size(Size(thumbnailPxHint, thumbnailPxHint))
-                    memoryCacheKey(placeholderKey)
-                } else {
-                    size(Size(2048, 2048))
-                    precision(Precision.INEXACT)
-                    memoryCacheKey("viewer_base_${item.id}")
-                }
             }
+            .size(Size(2048, 2048))
+            .precision(Precision.INEXACT)
+            .memoryCacheKey("viewer_base_${item.id}")
             .allowHardware(true)
             .crossfade(false)
             .build()
