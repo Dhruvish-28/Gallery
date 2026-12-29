@@ -61,6 +61,7 @@ import com.gallery.app.core.designsystem.GalleryPalette
 import com.gallery.app.core.designsystem.GlassMaterial
 import com.gallery.app.core.designsystem.LocalIsDarkTheme
 import com.gallery.app.core.designsystem.LocalRustGlassSettings
+import com.gallery.app.core.designsystem.RefractiveGlassSurface
 import com.gallery.app.core.designsystem.RustGlassSurface
 import com.gallery.app.core.designsystem.rustGlass
 import com.gallery.app.core.designsystem.squircle
@@ -163,18 +164,21 @@ fun FloatingDock(
         horizontalArrangement = Arrangement.spacedBy(if (effectiveVisible) 14.dp else 10.dp),
     ) {
         // Main TabBar capsule morphing smoothly between Nav tabs and Selection actions
-        Box(
+        val barPressBulge = if (reducedMotion) 0f else glowState.strength.value.coerceIn(0f, 1f)
+        RefractiveGlassSurface(
+            shape = CapsuleSquircle,
+            cornerRadius = 31.dp,
+            pressBoost = barPressBulge,
+            isDark = isDark,
             modifier = Modifier
                 .width(barWidth)
                 .height(barHeight)
+                .graphicsLayer {
+                    val b = 1f + 0.025f * barPressBulge
+                    scaleX = b
+                    scaleY = b
+                }
                 .trackPressGlow(glowState)
-                .rustGlass(
-                    shape = CapsuleSquircle,
-                    material = GlassMaterial.REGULAR,
-                    isDark = isDark,
-                    pressGlow = glowState,
-                    elevationOverride = 12.dp,
-                )
                 .then(
                     if (!effectiveVisible) {
                         Modifier.clickable {
@@ -185,8 +189,8 @@ fun FloatingDock(
                         Modifier
                     },
                 ),
-            contentAlignment = Alignment.Center,
         ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             if (!effectiveVisible && labelsAlpha < 0.1f) {
                 Icon(
                     imageVector = destinations[selectedIndex].icon,
@@ -463,6 +467,7 @@ fun FloatingDock(
                 }
                 }
             }
+            }
         }
 
         // Detached circular button morphing smoothly between Search and Close (X)
@@ -473,18 +478,16 @@ fun FloatingDock(
                 label = "search_circle_size",
             )
             val circleInteraction = remember { MutableInteractionSource() }
-            Box(
+            val circleBulge = if (reducedMotion) 0f else searchGlow.strength.value.coerceIn(0f, 1f)
+            RefractiveGlassSurface(
+                shape = CircleShape,
+                cornerRadius = 31.dp,
+                pressBoost = circleBulge,
+                isDark = isDark,
                 modifier = Modifier
                     .size(circleSize)
                     .galleryScaleFeedback(interactionSource = circleInteraction, pressedScale = 1.09f)
                     .trackPressGlow(searchGlow)
-                    .rustGlass(
-                        shape = CircleShape,
-                        material = GlassMaterial.REGULAR,
-                        isDark = isDark,
-                        pressGlow = searchGlow,
-                        elevationOverride = 12.dp,
-                    )
                     .clickable(
                         interactionSource = circleInteraction,
                         indication = null,
@@ -497,8 +500,8 @@ fun FloatingDock(
                             }
                         },
                     ),
-                contentAlignment = Alignment.Center,
             ) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 AnimatedContent(
                     targetState = selectionMode,
                     transitionSpec = {
@@ -519,6 +522,7 @@ fun FloatingDock(
                         modifier = Modifier.size(if (effectiveVisible) 24.dp else 20.dp),
                     )
                 }
+            }
             }
         }
     }

@@ -60,6 +60,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -100,6 +101,8 @@ import coil3.size.Precision
 import coil3.size.Size
 import com.gallery.app.core.designsystem.GalleryTheme
 import com.gallery.app.core.designsystem.LocalIsDarkTheme
+import com.gallery.app.core.designsystem.LocalRefractiveBackdrop
+import com.gallery.app.core.designsystem.RefractiveBackdropState
 import com.gallery.app.core.designsystem.RustGlassBackdrop
 import com.gallery.app.core.designsystem.RustGlassSettings
 import com.gallery.app.core.designsystem.RustGlassSettingsStore
@@ -951,6 +954,14 @@ private fun GalleryRoot(
         val currentSelectedCount = if (isInAlbumGrid) albumSelectedIds.size else uiState.selectedCount
         val allSelected = totalSelectableCount > 0 && currentSelectedCount >= totalSelectableCount
 
+        val isTimelineFastScrolling = timelineGridState.isScrollInProgress || timelineListState.isScrollInProgress
+        val refractiveBackdropState = remember(useGpuHeaderBlur, headerBlurLayer, isTimelineFastScrolling) {
+            RefractiveBackdropState(
+                layer = if (useGpuHeaderBlur) headerBlurLayer else null,
+                isFastScrolling = isTimelineFastScrolling,
+            )
+        }
+        CompositionLocalProvider(LocalRefractiveBackdrop provides refractiveBackdropState) {
         FloatingDock(
             selected = activeDestination,
             visible = dockVisible || effectiveSelectionMode,
@@ -1020,6 +1031,7 @@ private fun GalleryRoot(
                     translationY = if (showDock) 0f else 96.dp.toPx()
                 },
         )
+        }
 
         // 5-second spring-animated floating Undo capsule after one-tap move to Trash
         AnimatedVisibility(
