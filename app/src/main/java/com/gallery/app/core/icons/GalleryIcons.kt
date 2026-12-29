@@ -41,26 +41,70 @@ object GalleryIcons {
 
     val Timeline: ImageVector by lazy {
         symbol("Timeline") {
-            strokePath {
-                moveTo(4f, 5.5f); curveTo(4f, 4.67f, 4.67f, 4f, 5.5f, 4f)
-                lineTo(18.5f, 4f); curveTo(19.33f, 4f, 20f, 4.67f, 20f, 5.5f)
-                lineTo(20f, 18.5f); curveTo(20f, 19.33f, 19.33f, 20f, 18.5f, 20f)
-                lineTo(5.5f, 20f); curveTo(4.67f, 20f, 4f, 19.33f, 4f, 18.5f); close()
-                moveTo(4f, 15f); lineTo(9f, 10.2f); lineTo(13.2f, 14.4f)
-                lineTo(16f, 11.7f); lineTo(20f, 15.8f)
-                moveTo(8.5f, 8.6f); lineTo(8.55f, 8.6f)
+            // Back photo card edge peeking cleanly top-right
+            strokePath(1.8f) {
+                moveTo(7.2f, 3.6f)
+                lineTo(17.8f, 3.6f)
+                curveTo(19.4f, 3.6f, 20.4f, 4.6f, 20.4f, 6.2f)
+                lineTo(20.4f, 16.8f)
+            }
+            // Front rounded photo card with smooth mountain & sun
+            strokePath(1.9f) {
+                moveTo(6.2f, 6.4f)
+                lineTo(14.8f, 6.4f)
+                curveTo(16.4f, 6.4f, 17.6f, 7.6f, 17.6f, 9.2f)
+                lineTo(17.6f, 17.8f)
+                curveTo(17.6f, 19.4f, 16.4f, 20.6f, 14.8f, 20.6f)
+                lineTo(6.2f, 20.6f)
+                curveTo(4.6f, 20.6f, 3.4f, 19.4f, 3.4f, 17.8f)
+                lineTo(3.4f, 9.2f)
+                curveTo(3.4f, 7.6f, 4.6f, 6.4f, 6.2f, 6.4f)
+                close()
+                // Smooth curved hill landscape
+                moveTo(3.8f, 17.2f)
+                lineTo(7.6f, 13.0f)
+                curveTo(8.3f, 12.2f, 9.3f, 12.2f, 10.0f, 13.0f)
+                lineTo(11.6f, 14.8f)
+                lineTo(13.2f, 13.2f)
+                curveTo(13.8f, 12.6f, 14.6f, 12.7f, 15.2f, 13.3f)
+                lineTo(17.3f, 16.0f)
+            }
+            // Crisp sun dot
+            path(
+                fill = SolidColor(Color.Black),
+                stroke = null,
+            ) {
+                moveTo(7.8f, 9.6f)
+                arcTo(1.15f, 1.15f, 0f, true, true, 7.79f, 9.6f)
+                close()
             }
         }
     }
 
     val Collections: ImageVector by lazy {
         symbol("Collections") {
-            strokePath {
-                moveTo(3.5f, 7.2f); curveTo(3.5f, 6.0f, 4.4f, 5.0f, 5.6f, 5.0f)
-                lineTo(9.3f, 5.0f); lineTo(11.3f, 7.4f); lineTo(18.4f, 7.4f)
-                curveTo(19.6f, 7.4f, 20.5f, 8.3f, 20.5f, 9.5f)
-                lineTo(20.5f, 17.2f); curveTo(20.5f, 18.4f, 19.6f, 19.3f, 18.4f, 19.3f)
-                lineTo(5.6f, 19.3f); curveTo(4.4f, 19.3f, 3.5f, 18.4f, 3.5f, 17.2f); close()
+            // Layered album stack bar above folder
+            strokePath(1.8f) {
+                moveTo(6.2f, 4.5f)
+                lineTo(17.8f, 4.5f)
+            }
+            // Rounded folder / album container with smooth tab & inner crease
+            strokePath(1.9f) {
+                moveTo(3.5f, 9.2f)
+                curveTo(3.5f, 7.8f, 4.6f, 6.8f, 6.0f, 6.8f)
+                lineTo(9.4f, 6.8f)
+                curveTo(10.1f, 6.8f, 10.6f, 7.1f, 11.1f, 7.7f)
+                lineTo(12.2f, 8.9f)
+                lineTo(18.0f, 8.9f)
+                curveTo(19.4f, 8.9f, 20.5f, 10.0f, 20.5f, 11.4f)
+                lineTo(20.5f, 17.6f)
+                curveTo(20.5f, 19.0f, 19.4f, 20.1f, 18.0f, 20.1f)
+                lineTo(6.0f, 20.1f)
+                curveTo(4.6f, 20.1f, 3.5f, 19.0f, 3.5f, 17.6f)
+                close()
+                // Subtle inner album divider line
+                moveTo(7.2f, 13.8f)
+                lineTo(16.8f, 13.8f)
             }
         }
     }
