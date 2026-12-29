@@ -66,7 +66,7 @@ Configured in `app/build.gradle.kts`:
 | --- | --- | --- |
 | `VERSION_CODE` / `versionCode` | App version code | `1` |
 | `VERSION_NAME` / `versionName` | App version name | `0.1.0` |
-| `UPDATE_REPO` / `updateRepo` | GitHub `owner/repo` for in-app update checks | `""` (disabled) |
+| `UPDATE_REPO` / `updateRepo` | GitHub `owner/repo` for in-app update checks | `"Horens025/Gallery"` |
 | `KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` | Release APK signing | Unsigned if unset |
 
 ## CI/CD Workflow

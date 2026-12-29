@@ -19,9 +19,9 @@ android {
         versionName = (System.getenv("VERSION_NAME")
             ?: (project.findProperty("versionName") as? String)
             ?: "0.1.0")
-        val updateRepo = (System.getenv("UPDATE_REPO")
-            ?: (project.findProperty("updateRepo") as? String)
-            ?: "").trim()
+        val updateRepo = (System.getenv("UPDATE_REPO")?.takeIf { it.isNotBlank() }
+            ?: (project.findProperty("updateRepo") as? String)?.takeIf { it.isNotBlank() }
+            ?: "Horens025/Gallery").trim()
         buildConfigField("String", "UPDATE_REPO", "\"${updateRepo.replace("\"", "\\\"")}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
