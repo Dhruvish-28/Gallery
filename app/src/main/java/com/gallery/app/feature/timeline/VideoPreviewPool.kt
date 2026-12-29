@@ -47,17 +47,8 @@ object VideoPreviewSelector {
      * non-low-RAM devices; otherwise keep 1 decoder active at a time.
      */
     fun recommendedConcurrency(context: Context): Int {
-        return try {
-            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            val isLowRam = am?.isLowRamDevice ?: true
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isLowRam) {
-                MAX_CONCURRENT_PREVIEWS
-            } else {
-                DEFAULT_CONCURRENT_PREVIEWS
-            }
-        } catch (_: Throwable) {
-            DEFAULT_CONCURRENT_PREVIEWS
-        }
+        // Keep 1 concurrent hardware decoder to avoid MediaCodec OOM on large video-heavy albums.
+        return DEFAULT_CONCURRENT_PREVIEWS
     }
 
     fun selectActiveVideos(

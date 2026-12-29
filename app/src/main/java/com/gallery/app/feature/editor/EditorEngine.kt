@@ -63,6 +63,27 @@ enum class FilterPreset(val label: String) {
     COOL_FADE("Fade"),
 }
 
+enum class BlurKind(val label: String) {
+    GAUSSIAN("Soft"),
+    BOX("Box"),
+    PIXELATE("Pixelate"),
+    MOTION("Motion"),
+}
+
+@Immutable
+data class BlurPoint(
+    val x: Float,
+    val y: Float,
+)
+
+@Immutable
+data class BlurStroke(
+    val points: List<BlurPoint>,
+    val brushRadiusNorm: Float,
+    val kind: BlurKind,
+    val strength: Float,
+)
+
 @Immutable
 data class EditState(
     val crop: NormalizedCropRect = NormalizedCropRect(),
@@ -77,6 +98,7 @@ data class EditState(
     val vignette: Float = 0f,       // 0..1
     val filter: FilterPreset = FilterPreset.NONE,
     val filterIntensity: Float = 1f, // 0..1
+    val blurStrokes: List<BlurStroke> = emptyList(),
 ) {
     val isModified: Boolean
         get() = crop != NormalizedCropRect() ||
@@ -88,7 +110,8 @@ data class EditState(
             abs(saturation) > 0.01f ||
             abs(warmth) > 0.01f ||
             vignette > 0.01f ||
-            filter != FilterPreset.NONE
+            filter != FilterPreset.NONE ||
+            blurStrokes.isNotEmpty()
 }
 
 enum class ExportFormat(val label: String, val mimeType: String, val extension: String) {
@@ -313,6 +336,52 @@ object EditorEngine {
             canvas.drawRect(0f, 0f, outW.toFloat(), outH.toFloat(), vignettePaint)
         }
 
+        // Brushed regional blur strokes
+        if (editState.blurStrokes.isNotEmpty()) {
+            val minDim = minOf(outW, outH).toFloat()
+            val cache = HashMap<Pair<BlurKind, Int>, Bitmap>()
+            try {
+                editState.blurStrokes.forEach { stroke ->
+                    if (stroke.points.isEmpty()) return@forEach
+                    val bucketKey = stroke.kind to (stroke.strength * 20f).roundToInt()
+                    val blurred = cache.getOrPut(bucketKey) {
+                        createBlurredBitmap(result, stroke.kind, stroke.strength)
+                    }
+                    val blurShader = android.graphics.BitmapShader(
+                        blurred,
+                        Shader.TileMode.CLAMP,
+                        Shader.TileMode.CLAMP,
+                    )
+                    val strokePx = (stroke.brushRadiusNorm * 2f * minDim).coerceAtLeast(4f)
+                    val blurPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = blurShader
+                        style = Paint.Style.STROKE
+                        strokeWidth = strokePx
+                        strokeCap = Paint.Cap.ROUND
+                        strokeJoin = Paint.Join.ROUND
+                    }
+                    if (stroke.points.size == 1) {
+                        val p = stroke.points.first()
+                        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            shader = blurShader
+                            style = Paint.Style.FILL
+                        }
+                        canvas.drawCircle(p.x * outW, p.y * outH, strokePx * 0.5f, dotPaint)
+                    } else {
+                        val path = android.graphics.Path()
+                        stroke.points.forEachIndexed { idx, pt ->
+                            val px = pt.x * outW
+                            val py = pt.y * outH
+                            if (idx == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                        }
+                        canvas.drawPath(path, blurPaint)
+                    }
+                }
+            } finally {
+                cache.values.forEach { if (!it.isRecycled) it.recycle() }
+            }
+        }
+
         val baseName = sourceItem.displayName.substringBeforeLast('.').ifBlank { "GalleryEdit" }
         val fileName = "${baseName}_edit_${System.currentTimeMillis()}.${exportSpec.format.extension}"
 
@@ -361,6 +430,53 @@ object EditorEngine {
             result.recycle()
         }
         outUri
+    }
+
+    fun createBlurredBitmap(source: Bitmap, kind: BlurKind, strength: Float): Bitmap {
+        val s = strength.coerceIn(0.05f, 1f)
+        val w = source.width.coerceAtLeast(1)
+        val h = source.height.coerceAtLeast(1)
+        return when (kind) {
+            BlurKind.GAUSSIAN -> {
+                val factor = 4f + s * 28f
+                val sw = (w / factor).roundToInt().coerceAtLeast(2)
+                val sh = (h / factor).roundToInt().coerceAtLeast(2)
+                val midW = (w / (factor * 0.5f)).roundToInt().coerceAtLeast(2)
+                val midH = (h / (factor * 0.5f)).roundToInt().coerceAtLeast(2)
+                val pass1 = Bitmap.createScaledBitmap(source, midW, midH, true)
+                val pass2 = Bitmap.createScaledBitmap(pass1, sw, sh, true)
+                if (pass1 !== source && pass1 !== pass2) pass1.recycle()
+                val out = Bitmap.createScaledBitmap(pass2, w, h, true)
+                if (pass2 !== out) pass2.recycle()
+                out
+            }
+            BlurKind.BOX -> {
+                val factor = 3f + s * 20f
+                val sw = (w / factor).roundToInt().coerceAtLeast(2)
+                val sh = (h / factor).roundToInt().coerceAtLeast(2)
+                val small = Bitmap.createScaledBitmap(source, sw, sh, true)
+                val out = Bitmap.createScaledBitmap(small, w, h, true)
+                if (small !== out) small.recycle()
+                out
+            }
+            BlurKind.PIXELATE -> {
+                val factor = 6f + s * 42f
+                val sw = (w / factor).roundToInt().coerceAtLeast(2)
+                val sh = (h / factor).roundToInt().coerceAtLeast(2)
+                val small = Bitmap.createScaledBitmap(source, sw, sh, false)
+                val out = Bitmap.createScaledBitmap(small, w, h, false)
+                if (small !== out) small.recycle()
+                out
+            }
+            BlurKind.MOTION -> {
+                val factor = 5f + s * 36f
+                val sw = (w / factor).roundToInt().coerceAtLeast(2)
+                val small = Bitmap.createScaledBitmap(source, sw, h, true)
+                val out = Bitmap.createScaledBitmap(small, w, h, true)
+                if (small !== out) small.recycle()
+                out
+            }
+        }
     }
 
     private fun decodeOrientedBitmap(context: Context, uri: Uri): Bitmap? {

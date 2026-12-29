@@ -1,5 +1,11 @@
 package com.gallery.app.feature.viewer
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
+import android.graphics.Matrix
+import android.net.Uri
+import android.os.Build
 import android.text.format.DateFormat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -8,6 +14,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -60,7 +67,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -72,9 +81,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.exifinterface.media.ExifInterface
+import coil3.SingletonImageLoader
+import coil3.size.Precision
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -102,11 +115,14 @@ import com.gallery.app.data.mediastore.MediaDetails
 import com.gallery.app.data.mediastore.MediaStoreOps
 import com.gallery.app.domain.model.MediaItem
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -162,6 +178,26 @@ fun ViewerScreen(
     LaunchedEffect(currentIndex, currentItem.id) {
         currentZoom = 1f
         onActiveItemChanged(currentItem, currentIndex)
+    }
+
+    // Prefetch adjacent pages at screen-capped 2048px so swiping multi-MB photos is instant
+    LaunchedEffect(openAnimationSettled, currentIndex, items) {
+        if (!openAnimationSettled) return@LaunchedEffect
+        val loader = SingletonImageLoader.get(context)
+        listOf(currentIndex - 1, currentIndex + 1).forEach { adjIdx ->
+            val adj = items.getOrNull(adjIdx) ?: return@forEach
+            if (!adj.isVideo) {
+                loader.enqueue(
+                    ImageRequest.Builder(context)
+                        .data(adj.contentUri)
+                        .size(Size(2048, 2048))
+                        .precision(Precision.INEXACT)
+                        .allowHardware(true)
+                        .memoryCacheKey("viewer_base_${adj.id}")
+                        .build(),
+                )
+            }
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -543,8 +579,9 @@ private fun ZoomablePhotoPage(
     val placeholderKey = remember(item.id, thumbnailPxHint) {
         if (thumbnailPxHint > 0) "thumb_${item.id}_$thumbnailPxHint" else null
     }
-    // During open spring animation, draw only the cached thumbnail bitmap at 0ms.
-    // Full-resolution decode starts only AFTER the spring animation settles!
+    // Flagship 2-stage pipeline:
+    // Stage 1: Instant thumbnail placeholder -> fast screen-capped 2048px base image (never 50MB raw Size.ORIGINAL).
+    // Stage 2: BitmapRegionDecoder decodes ONLY the visible cropped region on IO when zoomed > 1.35x.
     val imageRequest = remember(item.id, item.contentUri, allowFullResDecode, placeholderKey, thumbnailPxHint) {
         ImageRequest.Builder(context)
             .data(item.contentUri)
@@ -555,11 +592,41 @@ private fun ZoomablePhotoPage(
                 if (!allowFullResDecode && thumbnailPxHint > 0) {
                     size(Size(thumbnailPxHint, thumbnailPxHint))
                     memoryCacheKey(placeholderKey)
+                } else {
+                    size(Size(2048, 2048))
+                    precision(Precision.INEXACT)
+                    memoryCacheKey("viewer_base_${item.id}")
                 }
             }
             .allowHardware(true)
             .crossfade(false)
             .build()
+    }
+
+    var regionTile by remember(item.id) { mutableStateOf<DecodedRegionTile?>(null) }
+    LaunchedEffect(item.id, isActive, allowFullResDecode, scale.value, offsetX.value, offsetY.value, size) {
+        if (!isActive || !allowFullResDecode || size.width <= 0 || size.height <= 0 || scale.value <= 1.35f) {
+            if (scale.value <= 1.1f) regionTile = null
+            return@LaunchedEffect
+        }
+        delay(120L)
+        val curScale = scale.value
+        val curOx = offsetX.value
+        val curOy = offsetY.value
+        val decoded = withContext(Dispatchers.IO) {
+            decodeVisibleRegionTile(
+                context = context,
+                contentUri = item.contentUri,
+                containerW = size.width.toFloat(),
+                containerH = size.height.toFloat(),
+                mediaW = item.width,
+                mediaH = item.height,
+                scale = curScale,
+                offsetX = curOx,
+                offsetY = curOy,
+            )
+        }
+        regionTile = decoded
     }
 
     Box(
@@ -635,6 +702,24 @@ private fun ZoomablePhotoPage(
                     translationY = offsetY.value
                 },
         )
+        regionTile?.let { tile ->
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = scale.value
+                        scaleY = scale.value
+                        translationX = offsetX.value
+                        translationY = offsetY.value
+                    },
+            ) {
+                drawImage(
+                    image = tile.bitmap,
+                    dstOffset = IntOffset(tile.dstLeftPx, tile.dstTopPx),
+                    dstSize = IntSize(tile.dstWidthPx, tile.dstHeightPx),
+                )
+            }
+        }
     }
 }
 
@@ -933,3 +1018,145 @@ private fun formatTimeMs(ms: Long): String {
 
 private fun lerp(start: Float, stop: Float, fraction: Float): Float =
     start + (stop - start) * fraction
+
+private data class DecodedRegionTile(
+    val bitmap: ImageBitmap,
+    val dstLeftPx: Int,
+    val dstTopPx: Int,
+    val dstWidthPx: Int,
+    val dstHeightPx: Int,
+)
+
+private fun decodeVisibleRegionTile(
+    context: android.content.Context,
+    contentUri: String,
+    containerW: Float,
+    containerH: Float,
+    mediaW: Int,
+    mediaH: Int,
+    scale: Float,
+    offsetX: Float,
+    offsetY: Float,
+): DecodedRegionTile? {
+    return try {
+        val uri = Uri.parse(contentUri)
+        val orientation = context.contentResolver.openInputStream(uri)?.use { stream ->
+            ExifInterface(stream).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL,
+            )
+        } ?: ExifInterface.ORIENTATION_NORMAL
+
+        val decoder = context.contentResolver.openInputStream(uri)?.use { stream ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                BitmapRegionDecoder.newInstance(stream)
+            } else {
+                @Suppress("DEPRECATION")
+                BitmapRegionDecoder.newInstance(stream, false)
+            }
+        } ?: return null
+
+        try {
+            val rawW = decoder.width
+            val rawH = decoder.height
+            if (rawW <= 0 || rawH <= 0) return null
+
+            val rotated90 = orientation == ExifInterface.ORIENTATION_ROTATE_90 ||
+                orientation == ExifInterface.ORIENTATION_ROTATE_270 ||
+                orientation == ExifInterface.ORIENTATION_TRANSPOSE ||
+                orientation == ExifInterface.ORIENTATION_TRANSVERSE
+            val dispW = if (mediaW > 0 && mediaH > 0) mediaW.toFloat() else (if (rotated90) rawH else rawW).toFloat()
+            val dispH = if (mediaW > 0 && mediaH > 0) mediaH.toFloat() else (if (rotated90) rawW else rawH).toFloat()
+
+            // Base fitted rect inside container at scale=1
+            val fitScale = minOf(containerW / dispW, containerH / dispH)
+            val baseW = dispW * fitScale
+            val baseH = dispH * fitScale
+            val baseLeft = (containerW - baseW) * 0.5f
+            val baseTop = (containerH - baseH) * 0.5f
+
+            // Map screen [0..containerW, 0..containerH] back into pre-transform coordinates
+            val cx = containerW * 0.5f
+            val cy = containerH * 0.5f
+            val visLeft = ((0f - cx - offsetX) / scale + cx).coerceIn(baseLeft, baseLeft + baseW)
+            val visTop = ((0f - cy - offsetY) / scale + cy).coerceIn(baseTop, baseTop + baseH)
+            val visRight = ((containerW - cx - offsetX) / scale + cx).coerceIn(baseLeft, baseLeft + baseW)
+            val visBottom = ((containerH - cy - offsetY) / scale + cy).coerceIn(baseTop, baseTop + baseH)
+
+            if (visRight - visLeft < 4f || visBottom - visTop < 4f) return null
+
+            // Normalized [0..1] in displayed orientation
+            val nL = ((visLeft - baseLeft) / baseW).coerceIn(0f, 1f)
+            val nT = ((visTop - baseTop) / baseH).coerceIn(0f, 1f)
+            val nR = ((visRight - baseLeft) / baseW).coerceIn(0f, 1f)
+            val nB = ((visBottom - baseTop) / baseH).coerceIn(0f, 1f)
+
+            // Map normalized display rect to raw decoder rect
+            val rawRect = when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> android.graphics.Rect(
+                    (nT * rawW).toInt(),
+                    ((1f - nR) * rawH).toInt(),
+                    (nB * rawW).toInt(),
+                    ((1f - nL) * rawH).toInt(),
+                )
+                ExifInterface.ORIENTATION_ROTATE_180 -> android.graphics.Rect(
+                    ((1f - nR) * rawW).toInt(),
+                    ((1f - nB) * rawH).toInt(),
+                    ((1f - nL) * rawW).toInt(),
+                    ((1f - nT) * rawH).toInt(),
+                )
+                ExifInterface.ORIENTATION_ROTATE_270 -> android.graphics.Rect(
+                    ((1f - nB) * rawW).toInt(),
+                    (nL * rawH).toInt(),
+                    ((1f - nT) * rawW).toInt(),
+                    (nR * rawH).toInt(),
+                )
+                else -> android.graphics.Rect(
+                    (nL * rawW).toInt(),
+                    (nT * rawH).toInt(),
+                    (nR * rawW).toInt(),
+                    (nB * rawH).toInt(),
+                )
+            }
+            rawRect.left = rawRect.left.coerceIn(0, rawW - 1)
+            rawRect.top = rawRect.top.coerceIn(0, rawH - 1)
+            rawRect.right = rawRect.right.coerceIn(rawRect.left + 1, rawW)
+            rawRect.bottom = rawRect.bottom.coerceIn(rawRect.top + 1, rawH)
+
+            val maxRegionDim = maxOf(rawRect.width(), rawRect.height())
+            var sampleSize = 1
+            while (maxRegionDim / sampleSize > 2048) {
+                sampleSize *= 2
+            }
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val rawBmp = decoder.decodeRegion(rawRect, opts) ?: return null
+            val finalBmp = when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> rotateBitmap(rawBmp, 90f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> rotateBitmap(rawBmp, 180f)
+                ExifInterface.ORIENTATION_ROTATE_270 -> rotateBitmap(rawBmp, 270f)
+                else -> rawBmp
+            }
+            DecodedRegionTile(
+                bitmap = finalBmp.asImageBitmap(),
+                dstLeftPx = visLeft.roundToInt(),
+                dstTopPx = visTop.roundToInt(),
+                dstWidthPx = (visRight - visLeft).roundToInt().coerceAtLeast(1),
+                dstHeightPx = (visBottom - visTop).roundToInt().coerceAtLeast(1),
+            )
+        } finally {
+            decoder.recycle()
+        }
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+private fun rotateBitmap(src: Bitmap, degrees: Float): Bitmap {
+    val m = Matrix().apply { postRotate(degrees) }
+    val out = Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
+    if (out !== src) src.recycle()
+    return out
+}

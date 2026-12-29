@@ -416,6 +416,31 @@ private fun GalleryRoot(
         timelineViewModel.onAccessStateChanged(MediaPermissions.checkAccessState(context))
     }
 
+    var pendingFavoriteToggleIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    val favoriteIntentSenderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val toggledIds = pendingFavoriteToggleIds
+            pendingFavoriteToggleIds = emptySet()
+            viewerState?.let { vs ->
+                if (toggledIds.isNotEmpty()) {
+                    viewerState = vs.copy(
+                        items = vs.items.map { item ->
+                            if (item.id in toggledIds) item.copy(isFavorite = !item.isFavorite) else item
+                        },
+                    )
+                }
+            }
+            timelineViewModel.refreshMedia()
+            if (viewerState == null) {
+                clearActiveSelection()
+            }
+        } else {
+            pendingFavoriteToggleIds = emptySet()
+        }
+    }
+
     val intentSenderLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
     ) { result ->
@@ -450,12 +475,19 @@ private fun GalleryRoot(
     }
 
     fun requestFavorite(item: MediaItem) {
-        val sender = MediaStoreOps.createFavoriteIntentSender(context, listOf(item), !item.isFavorite)
+        val nextFav = !item.isFavorite
+        val sender = MediaStoreOps.createFavoriteIntentSender(context, listOf(item), nextFav)
         if (sender != null) {
-            intentSenderLauncher.launch(IntentSenderRequest.Builder(sender).build())
+            pendingFavoriteToggleIds = setOf(item.id)
+            favoriteIntentSenderLauncher.launch(IntentSenderRequest.Builder(sender).build())
         } else {
             scope.launch {
-                app.collectionRepository.setFallbackFavorite(item.id, !item.isFavorite)
+                app.collectionRepository.setFallbackFavorite(item.id, nextFav)
+                viewerState?.let { vs ->
+                    viewerState = vs.copy(
+                        items = vs.items.map { if (it.id == item.id) it.copy(isFavorite = nextFav) else it },
+                    )
+                }
             }
         }
     }
@@ -465,7 +497,8 @@ private fun GalleryRoot(
         val targetFav = items.any { !it.isFavorite }
         val sender = MediaStoreOps.createFavoriteIntentSender(context, items, targetFav)
         if (sender != null) {
-            intentSenderLauncher.launch(IntentSenderRequest.Builder(sender).build())
+            pendingFavoriteToggleIds = items.mapTo(HashSet(items.size)) { it.id }
+            favoriteIntentSenderLauncher.launch(IntentSenderRequest.Builder(sender).build())
         } else {
             scope.launch {
                 items.forEach { app.collectionRepository.setFallbackFavorite(it.id, targetFav) }
@@ -664,7 +697,12 @@ private fun GalleryRoot(
                             onToggleSelection = timelineViewModel::toggleSelection,
                             onRangeSelection = timelineViewModel::setRangeSelection,
                             onToggleGroupSelection = timelineViewModel::toggleGroupSelection,
-                            onTileCoordsUpdated = { id, coords -> thumbnailCoords[id] = coords },
+                            onTileCoordsUpdated = { id, coords ->
+                                if (thumbnailCoords.size > 120) {
+                                    thumbnailCoords.entries.removeAll { !it.value.isAttached }
+                                }
+                                thumbnailCoords[id] = coords
+                            },
                             videoAutoplayEnabled = activeDestination == GalleryDestination.TIMELINE &&
                                 pagerState.settledPage == 0 &&
                                 !pagerState.isScrollInProgress &&
@@ -781,7 +819,12 @@ private fun GalleryRoot(
                                             if (updated != albumSelectedIds) albumSelectedIds = updated
                                         }
                                     },
-                                    onTileCoordsUpdated = { id, coords -> thumbnailCoords[id] = coords },
+                                    onTileCoordsUpdated = { id, coords ->
+                                if (thumbnailCoords.size > 120) {
+                                    thumbnailCoords.entries.removeAll { !it.value.isAttached }
+                                }
+                                thumbnailCoords[id] = coords
+                            },
                                     videoAutoplayEnabled = activeCollection != null &&
                                         viewerState == null &&
                                         editingItem == null &&

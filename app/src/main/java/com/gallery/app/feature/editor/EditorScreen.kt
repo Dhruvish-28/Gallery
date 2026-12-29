@@ -1,5 +1,9 @@
 package com.gallery.app.feature.editor
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Shader
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
@@ -55,6 +59,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -81,7 +87,9 @@ import com.gallery.app.core.icons.GalleryIcons
 import com.gallery.app.core.ui.RustGlassSegmented
 import com.gallery.app.core.ui.RustGlassSlider
 import com.gallery.app.domain.model.MediaItem
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -89,6 +97,7 @@ private enum class EditorTab(val label: String, val icon: ImageVector) {
     CROP("Crop", GalleryIcons.Crop),
     ADJUST("Adjust", GalleryIcons.Tune),
     FILTER("Filters", GalleryIcons.Filter),
+    BLUR("Blur", GalleryIcons.Edit),
 }
 
 private enum class AdjustField(val label: String, val range: ClosedFloatingPointRange<Float>) {
@@ -116,6 +125,36 @@ fun EditorScreen(
     var activeTab by remember { mutableStateOf(EditorTab.CROP) }
     var activeAdjust by remember { mutableStateOf(AdjustField.BRIGHTNESS) }
     var showOriginal by remember { mutableStateOf(false) }
+    var activeBlurKind by remember { mutableStateOf(BlurKind.GAUSSIAN) }
+    var blurStrength by remember { mutableStateOf(0.65f) }
+    var blurBrushRadius by remember { mutableStateOf(0.07f) }
+    var activeBlurPoints by remember { mutableStateOf<List<BlurPoint>>(emptyList()) }
+    var blurBaseBitmap by remember(item.id) { mutableStateOf<Bitmap?>(null) }
+
+    androidx.compose.runtime.LaunchedEffect(item.id, activeTab, state.blurStrokes.isNotEmpty()) {
+        if (blurBaseBitmap == null && (activeTab == EditorTab.BLUR || state.blurStrokes.isNotEmpty())) {
+            blurBaseBitmap = withContext(Dispatchers.IO) {
+                try {
+                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    context.contentResolver.openInputStream(Uri.parse(item.contentUri))?.use {
+                        BitmapFactory.decodeStream(it, null, opts)
+                    }
+                    val maxDim = maxOf(opts.outWidth, opts.outHeight).coerceAtLeast(1)
+                    var sample = 1
+                    while (maxDim / sample > 720) sample *= 2
+                    val decOpts = BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    }
+                    context.contentResolver.openInputStream(Uri.parse(item.contentUri))?.use {
+                        BitmapFactory.decodeStream(it, null, decOpts)
+                    }
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+        }
+    }
     var showExportSheet by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
     var previewSize by remember { mutableStateOf(IntSize.Zero) }
@@ -225,7 +264,56 @@ fun EditorScreen(
                 .clipToBounds()
                 .onSizeChanged { previewSize = it }
                 .then(
-                    if (activeTab != EditorTab.CROP) {
+                    if (activeTab == EditorTab.BLUR) {
+                        Modifier.pointerInput(activeBlurKind, blurStrength, blurBrushRadius, previewSize, state.rotationQuarterTurns) {
+                            val w = previewSize.width.toFloat().coerceAtLeast(1f)
+                            val h = previewSize.height.toFloat().coerceAtLeast(1f)
+                            val orientedSwap = state.rotationQuarterTurns % 2 != 0
+                            val imgW = (if (orientedSwap) item.height else item.width).coerceAtLeast(1).toFloat()
+                            val imgH = (if (orientedSwap) item.width else item.height).coerceAtLeast(1).toFloat()
+                            val fitScale = minOf(w / imgW, h / imgH)
+                            val dispW = imgW * fitScale
+                            val dispH = imgH * fitScale
+                            val left = (w - dispW) * 0.5f
+                            val top = (h - dispH) * 0.5f
+
+                            fun toNorm(pos: Offset): BlurPoint? {
+                                if (pos.x < left || pos.x > left + dispW || pos.y < top || pos.y > top + dispH) return null
+                                return BlurPoint(
+                                    x = ((pos.x - left) / dispW).coerceIn(0f, 1f),
+                                    y = ((pos.y - top) / dispH).coerceIn(0f, 1f),
+                                )
+                            }
+
+                            detectDragGestures(
+                                onDragStart = { start ->
+                                    toNorm(start)?.let { activeBlurPoints = listOf(it) }
+                                },
+                                onDrag = { change, _ ->
+                                    change.consume()
+                                    toNorm(change.position)?.let { pt ->
+                                        activeBlurPoints = activeBlurPoints + pt
+                                    }
+                                },
+                                onDragEnd = {
+                                    if (activeBlurPoints.isNotEmpty()) {
+                                        pushEdit(
+                                            state.copy(
+                                                blurStrokes = state.blurStrokes + BlurStroke(
+                                                    points = activeBlurPoints,
+                                                    brushRadiusNorm = blurBrushRadius,
+                                                    kind = activeBlurKind,
+                                                    strength = blurStrength,
+                                                ),
+                                            ),
+                                        )
+                                        activeBlurPoints = emptyList()
+                                    }
+                                },
+                                onDragCancel = { activeBlurPoints = emptyList() },
+                            )
+                        }
+                    } else if (activeTab != EditorTab.CROP) {
                         Modifier.pointerInput(activeTab) {
                             detectTapGestures(
                                 onPress = {
@@ -255,6 +343,81 @@ fun EditorScreen(
                         }
                     },
             )
+
+            val previewStrokes = remember(state.blurStrokes, activeBlurPoints, activeBlurKind, blurStrength, blurBrushRadius) {
+                if (activeBlurPoints.isEmpty()) state.blurStrokes
+                else state.blurStrokes + BlurStroke(activeBlurPoints, blurBrushRadius, activeBlurKind, blurStrength)
+            }
+            if (!showOriginal && previewStrokes.isNotEmpty() && blurBaseBitmap != null && previewSize.width > 0) {
+                val baseBmp = blurBaseBitmap!!
+                val orientedSwap = state.rotationQuarterTurns % 2 != 0
+                val imgW = (if (orientedSwap) item.height else item.width).coerceAtLeast(1).toFloat()
+                val imgH = (if (orientedSwap) item.width else item.height).coerceAtLeast(1).toFloat()
+                val blurPreviewCache = remember(baseBmp, activeBlurKind, (blurStrength * 20f).roundToInt(), state.blurStrokes) {
+                    val map = HashMap<Pair<BlurKind, Int>, Bitmap>()
+                    previewStrokes.forEach { stroke ->
+                        val key = stroke.kind to (stroke.strength * 20f).roundToInt()
+                        if (!map.containsKey(key)) {
+                            map[key] = EditorEngine.createBlurredBitmap(baseBmp, stroke.kind, stroke.strength)
+                        }
+                    }
+                    map
+                }
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            rotationZ = (state.rotationQuarterTurns % 4) * 90f + state.straightenDegrees
+                            scaleX = if (state.flipHorizontal) -1f else 1f
+                        },
+                ) {
+                    val fitScale = minOf(size.width / imgW, size.height / imgH)
+                    val dispW = imgW * fitScale
+                    val dispH = imgH * fitScale
+                    val left = (size.width - dispW) * 0.5f
+                    val top = (size.height - dispH) * 0.5f
+                    val minDim = minOf(dispW, dispH)
+                    val sx = dispW / baseBmp.width.toFloat().coerceAtLeast(1f)
+                    val sy = dispH / baseBmp.height.toFloat().coerceAtLeast(1f)
+
+                    drawIntoCanvas { canvas ->
+                        val nc = canvas.nativeCanvas
+                        previewStrokes.forEach { stroke ->
+                            if (stroke.points.isEmpty()) return@forEach
+                            val key = stroke.kind to (stroke.strength * 20f).roundToInt()
+                            val blurred = blurPreviewCache[key] ?: return@forEach
+                            val shaderMatrix = android.graphics.Matrix().apply {
+                                setScale(sx, sy)
+                                postTranslate(left, top)
+                            }
+                            val shader = BitmapShader(blurred, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                                setLocalMatrix(shaderMatrix)
+                            }
+                            val strokePx = (stroke.brushRadiusNorm * 2f * minDim).coerceAtLeast(4f)
+                            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                setShader(shader)
+                                style = android.graphics.Paint.Style.STROKE
+                                strokeWidth = strokePx
+                                strokeCap = android.graphics.Paint.Cap.ROUND
+                                strokeJoin = android.graphics.Paint.Join.ROUND
+                            }
+                            if (stroke.points.size == 1) {
+                                val pt = stroke.points.first()
+                                paint.style = android.graphics.Paint.Style.FILL
+                                nc.drawCircle(left + pt.x * dispW, top + pt.y * dispH, strokePx * 0.5f, paint)
+                            } else {
+                                val path = android.graphics.Path()
+                                stroke.points.forEachIndexed { idx, pt ->
+                                    val px = left + pt.x * dispW
+                                    val py = top + pt.y * dispH
+                                    if (idx == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                                }
+                                nc.drawPath(path, paint)
+                            }
+                        }
+                    }
+                }
+            }
 
             if (activeTab == EditorTab.CROP && !showOriginal && previewSize.width > 0) {
                 val orientedSwap = state.rotationQuarterTurns % 2 != 0
@@ -526,6 +689,81 @@ fun EditorScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                        }
+                    }
+                }
+                EditorTab.BLUR -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Strength: ${(blurStrength * 100f).roundToInt()}%  •  Brush: ${(blurBrushRadius * 100f).roundToInt()}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                        )
+                        TextButton(
+                            enabled = state.blurStrokes.isNotEmpty(),
+                            onClick = { pushEdit(state.copy(blurStrokes = emptyList())) },
+                        ) {
+                            Text(
+                                text = "Clear",
+                                color = if (state.blurStrokes.isNotEmpty()) GalleryPalette.DarkAccent else Color.White.copy(alpha = 0.35f),
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text("Strength", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.75f), modifier = Modifier.width(54.dp))
+                        Slider(
+                            value = blurStrength,
+                            onValueChange = { blurStrength = it },
+                            valueRange = 0.1f..1f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = GalleryPalette.DarkAccent,
+                                activeTrackColor = GalleryPalette.DarkAccent,
+                            ),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text("Brush", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.75f), modifier = Modifier.width(54.dp))
+                        Slider(
+                            value = blurBrushRadius,
+                            onValueChange = { blurBrushRadius = it },
+                            valueRange = 0.03f..0.18f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = GalleryPalette.DarkAccent,
+                                activeTrackColor = GalleryPalette.DarkAccent,
+                            ),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        BlurKind.entries.forEach { kind ->
+                            FilterChip(
+                                selected = activeBlurKind == kind,
+                                onClick = { activeBlurKind = kind },
+                                label = { Text(kind.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = GalleryPalette.DarkAccent.copy(alpha = 0.28f),
+                                    selectedLabelColor = GalleryPalette.DarkAccent,
+                                    labelColor = Color.White.copy(alpha = 0.85f),
+                                ),
+                            )
                         }
                     }
                 }

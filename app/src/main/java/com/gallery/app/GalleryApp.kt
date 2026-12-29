@@ -107,7 +107,7 @@ class GalleryApp : Application(), SingletonImageLoader.Factory {
             .diskCachePolicy(CachePolicy.ENABLED)
             .memoryCache {
                 MemoryCache.Builder()
-                    .maxSizePercent(context, percent = 0.30)
+                    .maxSizePercent(context, percent = 0.18)
                     .build()
             }
             .diskCache {

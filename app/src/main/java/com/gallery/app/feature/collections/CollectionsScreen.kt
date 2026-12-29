@@ -162,53 +162,43 @@ fun CollectionsScreen(
                         style = MaterialTheme.typography.titleLarge,
                         color = surface.textColor,
                     )
-                    RustGlassButton(
-                        label = "New",
-                        icon = GalleryIcons.Add,
-                        kind = RustButtonKind.Glass,
-                        size = RustButtonSize.Small,
-                        onClick = {
-                            newAlbumName = ""
-                            showCreateDialog = true
-                        },
-                    )
                 }
 
-                if (snapshot.albums.isEmpty()) {
-                    RustContentCard(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    newAlbumName = ""
-                                    showCreateDialog = true
-                                }
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(squircle(10.dp))
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = GalleryIcons.Add,
-                                    contentDescription = "New album",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp),
-                                )
+                RustContentCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                newAlbumName = ""
+                                showCreateDialog = true
                             }
-                            Text(
-                                text = "Create an album to group trips or projects without duplicating files.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = surface.secondaryColor,
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(squircle(10.dp))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = GalleryIcons.Add,
+                                contentDescription = "New album",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
                             )
                         }
+                        Text(
+                            text = "Create an album to group trips or projects without duplicating files.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = surface.secondaryColor,
+                        )
                     }
-                } else {
+                }
+
+                if (snapshot.albums.isNotEmpty()) {
                     snapshot.albums.chunked(2).forEach { pair ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),

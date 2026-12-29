@@ -626,6 +626,9 @@ fun TimelineMediaSurface(
                                 deferVideoDecode = entry.item.isVideo && isCurrentlyScrolling,
                                 previewSlot = previewSlot,
                                 onCoordsChanged = { coords ->
+                                    if (tileCoords.size > 120) {
+                                        tileCoords.entries.removeAll { !it.value.isAttached }
+                                    }
                                     tileCoords[entry.flatIndex] = coords
                                     latestOnTileCoordsUpdated(entry.item.id, coords)
                                 },
@@ -699,6 +702,9 @@ fun TimelineMediaSurface(
                                         deferVideoDecode = tile.item.isVideo && isCurrentlyScrolling,
                                         previewSlot = previewSlot,
                                         onCoordsChanged = { coords ->
+                                            if (tileCoords.size > 120) {
+                                                tileCoords.entries.removeAll { !it.value.isAttached }
+                                            }
                                             tileCoords[tile.flatIndex] = coords
                                             latestOnTileCoordsUpdated(tile.item.id, coords)
                                         },
