@@ -458,15 +458,21 @@ fun EditorScreen(
             }
         }
 
-        // Controls panel: glass background extends behind nav bar, content padded safely inside
+        // Controls panel: inset slightly from screen edges with a crisp border so all edges stay visible
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .viewerGlass(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                .padding(horizontal = 16.dp)
-                .padding(top = 14.dp, bottom = 12.dp)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = 10.dp)
+                .navigationBarsPadding()
+                .padding(bottom = 8.dp)
+                .viewerGlass(RoundedCornerShape(24.dp))
+                .border(
+                    width = 1.dp,
+                    color = Color.White.copy(alpha = 0.22f),
+                    shape = RoundedCornerShape(24.dp),
+                )
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             when (activeTab) {
                 EditorTab.CROP -> {
