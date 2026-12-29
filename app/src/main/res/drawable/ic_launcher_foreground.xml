@@ -6,97 +6,86 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Back card: slightly tilted & semi-transparent for depth -->
+    <!-- Back card: translucent light blue tilted -12 deg, filling upper-left of 66dp safe zone (21..87) -->
     <group
-        android:pivotX="49.50"
-        android:pivotY="49.50"
-        android:rotation="-14.00">
-        <path android:pathData="M39.20,30.00 L59.80,30.00 A9.20,9.20 0 0 1 69.00,39.20 L69.00,59.80 A9.20,9.20 0 0 1 59.80,69.00 L39.20,69.00 A9.20,9.20 0 0 1 30.00,59.80 L30.00,39.20 A9.20,9.20 0 0 1 39.20,30.00 Z">
+        android:pivotX="47.50"
+        android:pivotY="47.50"
+        android:rotation="-12.00">
+        <path android:pathData="M34.00,25.00 L61.00,25.00 A10.00,10.00 0 0 1 71.00,35.00 L71.00,62.00 A10.00,10.00 0 0 1 61.00,72.00 L34.00,72.00 A10.00,10.00 0 0 1 24.00,62.00 L24.00,35.00 A10.00,10.00 0 0 1 34.00,25.00 Z">
             <aapt:attr name="android:fillColor">
                 <gradient
-                    android:endX="69.00"
-                    android:endY="69.00"
-                    android:startX="30.00"
-                    android:startY="30.00"
+                    android:endX="71.00"
+                    android:endY="72.00"
+                    android:startX="24.00"
+                    android:startY="25.00"
                     android:type="linear">
-                    <item android:color="#A867E8F9" android:offset="0.0" />
-                    <item android:color="#8F38BDF8" android:offset="0.55" />
-                    <item android:color="#853B82F6" android:offset="1.0" />
+                    <item android:color="#D9E0F2FE" android:offset="0.0" />
+                    <item android:color="#B8BAE6FD" android:offset="0.55" />
+                    <item android:color="#997DD3FC" android:offset="1.0" />
                 </gradient>
             </aapt:attr>
         </path>
-        <!-- Subtle rim highlight on back card -->
         <path
-            android:pathData="M39.20,30.00 L59.80,30.00 A9.20,9.20 0 0 1 69.00,39.20 L69.00,59.80 A9.20,9.20 0 0 1 59.80,69.00 L39.20,69.00 A9.20,9.20 0 0 1 30.00,59.80 L30.00,39.20 A9.20,9.20 0 0 1 39.20,30.00 Z"
-            android:strokeColor="#66FFFFFF"
-            android:strokeWidth="0.9" />
+            android:pathData="M34.00,25.60 L61.00,25.60 A9.40,9.40 0 0 1 70.40,35.00 L70.40,62.00 A9.40,9.40 0 0 1 61.00,71.40 L34.00,71.40 A9.40,9.40 0 0 1 24.60,62.00 L24.60,35.00 A9.40,9.40 0 0 1 34.00,25.60 Z"
+            android:strokeColor="#99FFFFFF"
+            android:strokeWidth="1.1" />
     </group>
 
-    <!-- Soft ambient shadow behind front card -->
+    <!-- Soft ambient shadow separating front card from back card -->
     <path
-        android:fillColor="#240F3A7A"
-        android:pathData="M46.70,38.90 L67.30,38.90 A9.80,9.80 0 0 1 77.10,48.70 L77.10,68.70 A9.80,9.80 0 0 1 67.30,78.50 L46.70,78.50 A9.80,9.80 0 0 1 36.90,68.70 L36.90,48.70 A9.80,9.80 0 0 1 46.70,38.90 Z" />
+        android:fillColor="#2E0B2C66"
+        android:pathData="M43.00,35.20 L71.00,35.20 A11.00,11.00 0 0 1 82.00,46.20 L82.00,74.20 A11.00,11.00 0 0 1 71.00,85.20 L43.00,85.20 A11.00,11.00 0 0 1 32.00,74.20 L32.00,46.20 A11.00,11.00 0 0 1 43.00,35.20 Z" />
 
-    <!-- Front card: vibrant cyan to blue gradient -->
-    <path android:pathData="M46.70,37.50 L67.30,37.50 A9.20,9.20 0 0 1 76.50,46.70 L76.50,67.30 A9.20,9.20 0 0 1 67.30,76.50 L46.70,76.50 A9.20,9.20 0 0 1 37.50,67.30 L37.50,46.70 A9.20,9.20 0 0 1 46.70,37.50 Z">
+    <!-- Front card: crisp white to soft ice-blue gradient, filling lower-right of 66dp safe zone -->
+    <path android:pathData="M43.50,33.50 L71.50,33.50 A10.50,10.50 0 0 1 82.00,44.00 L82.00,72.00 A10.50,10.50 0 0 1 71.50,82.50 L43.50,82.50 A10.50,10.50 0 0 1 33.00,72.00 L33.00,44.00 A10.50,10.50 0 0 1 43.50,33.50 Z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:endX="76.50"
-                android:endY="76.50"
-                android:startX="37.50"
-                android:startY="37.50"
+                android:endX="82.00"
+                android:endY="82.50"
+                android:startX="33.00"
+                android:startY="33.50"
                 android:type="linear">
-                <item android:color="#FF22D3EE" android:offset="0.0" />
-                <item android:color="#FF0EA5E9" android:offset="0.48" />
+                <item android:color="#FFFFFFFF" android:offset="0.0" />
+                <item android:color="#FFF0F9FF" android:offset="0.60" />
+                <item android:color="#FFD8F0FE" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Crisp top edge highlight on front card -->
+    <path
+        android:pathData="M43.50,34.10 L71.50,34.10 A9.90,9.90 0 0 1 81.40,44.00 L81.40,72.00 A9.90,9.90 0 0 1 71.50,81.90 L43.50,81.90 A9.90,9.90 0 0 1 33.60,72.00 L33.60,44.00 A9.90,9.90 0 0 1 43.50,34.10 Z"
+        android:strokeColor="#CCFFFFFF"
+        android:strokeWidth="1.2" />
+
+    <!-- Sun symbol (light-to-vivid sky blue so it stands out cleanly on white card) -->
+    <path android:pathData="M42.00,48.00 A4.80,4.80 0 1 0 51.60,48.00 A4.80,4.80 0 1 0 42.00,48.00 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="51.60"
+                android:endY="52.80"
+                android:startX="42.00"
+                android:startY="43.20"
+                android:type="linear">
+                <item android:color="#FF38BDF8" android:offset="0.0" />
+                <item android:color="#FF0284C7" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Twin mountains symbol (sky-blue to cobalt-blue gradient) -->
+    <path android:pathData="M40.00,74.50 C38.60,74.50 38.00,73.30 38.75,72.10 L47.10,58.60 Q48.60,56.20 50.30,58.45 L54.90,64.50 L61.75,53.15 Q63.30,50.55 64.95,53.15 L76.45,72.10 Q77.20,74.50 75.15,74.50 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="76.00"
+                android:endY="74.50"
+                android:startX="38.50"
+                android:startY="52.00"
+                android:type="linear">
+                <item android:color="#FF38BDF8" android:offset="0.0" />
+                <item android:color="#FF0EA5E9" android:offset="0.45" />
                 <item android:color="#FF2563EB" android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>
-
-    <!-- Soft glassy sheen clipped to the front card -->
-    <group>
-        <clip-path android:pathData="M46.70,37.50 L67.30,37.50 A9.20,9.20 0 0 1 76.50,46.70 L76.50,67.30 A9.20,9.20 0 0 1 67.30,76.50 L46.70,76.50 A9.20,9.20 0 0 1 37.50,67.30 L37.50,46.70 A9.20,9.20 0 0 1 46.70,37.50 Z" />
-        <path android:pathData="M37.50,37.50 L76.50,37.50 L76.50,57.50 Q56.22,61.50 37.50,52.00 Z">
-            <aapt:attr name="android:fillColor">
-                <gradient
-                    android:endX="57.00"
-                    android:endY="60.50"
-                    android:startX="47.25"
-                    android:startY="37.50"
-                    android:type="linear">
-                    <item android:color="#59FFFFFF" android:offset="0.0" />
-                    <item android:color="#1AFFFFFF" android:offset="0.65" />
-                    <item android:color="#00FFFFFF" android:offset="1.0" />
-                </gradient>
-            </aapt:attr>
-        </path>
-    </group>
-
-    <!-- Crisp glassy inner edge rim on front card -->
-    <path
-        android:pathData="M46.70,38.05 L67.30,38.05 A8.65,8.65 0 0 1 75.95,46.70 L75.95,67.30 A8.65,8.65 0 0 1 67.30,75.95 L46.70,75.95 A8.65,8.65 0 0 1 38.05,67.30 L38.05,46.70 A8.65,8.65 0 0 1 46.70,38.05 Z"
-        android:strokeWidth="1.05">
-        <aapt:attr name="android:strokeColor">
-            <gradient
-                android:endX="76.50"
-                android:endY="76.50"
-                android:startX="37.50"
-                android:startY="37.50"
-                android:type="linear">
-                <item android:color="#AAFFFFFF" android:offset="0.0" />
-                <item android:color="#38FFFFFF" android:offset="0.52" />
-                <item android:color="#55FFFFFF" android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- Sun symbol -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M44.10,48.80 A4.10,4.10 0 1 0 52.30,48.80 A4.10,4.10 0 1 0 44.10,48.80 Z" />
-
-    <!-- Twin mountains symbol -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M42.90,70.20 C41.80,70.20 41.30,69.30 41.88,68.38 L48.65,57.55 Q49.85,55.65 51.20,57.42 L54.90,62.25 L60.35,53.20 Q61.60,51.12 62.90,53.18 L72.08,68.35 Q72.68,70.20 71.05,70.20 Z" />
 </vector>
