@@ -270,7 +270,7 @@ fun FloatingDock(
                                             },
                                         )
                                         DockMenuRow(
-                                            label = "Move to album…",
+                                            label = "Move to folder…",
                                             textColor = surface.textColor,
                                             onClick = {
                                                 moreExpanded = false
@@ -278,7 +278,7 @@ fun FloatingDock(
                                             },
                                         )
                                         DockMenuRow(
-                                            label = "Copy to album…",
+                                            label = "Copy to folder…",
                                             textColor = surface.textColor,
                                             onClick = {
                                                 moreExpanded = false

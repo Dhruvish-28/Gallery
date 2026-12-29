@@ -385,8 +385,12 @@ private fun FolderCard(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f)),
-                            startY = 90f,
+                            colorStops = arrayOf(
+                                0.00f to Color.Transparent,
+                                0.44f to Color.Transparent,
+                                0.74f to Color.Black.copy(alpha = 0.56f),
+                                1.00f to Color.Black.copy(alpha = 0.86f),
+                            ),
                         ),
                     ),
             )
