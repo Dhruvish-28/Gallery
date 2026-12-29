@@ -135,20 +135,7 @@ fun EditorScreen(
         if (blurBaseBitmap == null && (activeTab == EditorTab.BLUR || state.blurStrokes.isNotEmpty())) {
             blurBaseBitmap = withContext(Dispatchers.IO) {
                 try {
-                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    context.contentResolver.openInputStream(Uri.parse(item.contentUri))?.use {
-                        BitmapFactory.decodeStream(it, null, opts)
-                    }
-                    val maxDim = maxOf(opts.outWidth, opts.outHeight).coerceAtLeast(1)
-                    var sample = 1
-                    while (maxDim / sample > 720) sample *= 2
-                    val decOpts = BitmapFactory.Options().apply {
-                        inSampleSize = sample
-                        inPreferredConfig = Bitmap.Config.ARGB_8888
-                    }
-                    context.contentResolver.openInputStream(Uri.parse(item.contentUri))?.use {
-                        BitmapFactory.decodeStream(it, null, decOpts)
-                    }
+                    EditorEngine.decodeOrientedBitmap(context, Uri.parse(item.contentUri), maxEdgePx = 1024)
                 } catch (_: Throwable) {
                     null
                 }
@@ -265,12 +252,14 @@ fun EditorScreen(
                 .onSizeChanged { previewSize = it }
                 .then(
                     if (activeTab == EditorTab.BLUR) {
-                        Modifier.pointerInput(activeBlurKind, blurStrength, blurBrushRadius, previewSize, state.rotationQuarterTurns) {
+                        Modifier.pointerInput(activeBlurKind, blurStrength, blurBrushRadius, previewSize, state.rotationQuarterTurns, blurBaseBitmap) {
                             val w = previewSize.width.toFloat().coerceAtLeast(1f)
                             val h = previewSize.height.toFloat().coerceAtLeast(1f)
+                            val baseW = blurBaseBitmap?.width ?: item.width
+                            val baseH = blurBaseBitmap?.height ?: item.height
                             val orientedSwap = state.rotationQuarterTurns % 2 != 0
-                            val imgW = (if (orientedSwap) item.height else item.width).coerceAtLeast(1).toFloat()
-                            val imgH = (if (orientedSwap) item.width else item.height).coerceAtLeast(1).toFloat()
+                            val imgW = (if (orientedSwap) baseH else baseW).coerceAtLeast(1).toFloat()
+                            val imgH = (if (orientedSwap) baseW else baseH).coerceAtLeast(1).toFloat()
                             val fitScale = minOf(w / imgW, h / imgH)
                             val dispW = imgW * fitScale
                             val dispH = imgH * fitScale
@@ -351,8 +340,8 @@ fun EditorScreen(
             if (!showOriginal && previewStrokes.isNotEmpty() && blurBaseBitmap != null && previewSize.width > 0) {
                 val baseBmp = blurBaseBitmap!!
                 val orientedSwap = state.rotationQuarterTurns % 2 != 0
-                val imgW = (if (orientedSwap) item.height else item.width).coerceAtLeast(1).toFloat()
-                val imgH = (if (orientedSwap) item.width else item.height).coerceAtLeast(1).toFloat()
+                val imgW = (if (orientedSwap) baseBmp.height else baseBmp.width).coerceAtLeast(1).toFloat()
+                val imgH = (if (orientedSwap) baseBmp.width else baseBmp.height).coerceAtLeast(1).toFloat()
                 val blurPreviewCache = remember(baseBmp, activeBlurKind, (blurStrength * 20f).roundToInt(), state.blurStrokes) {
                     val map = HashMap<Pair<BlurKind, Int>, Bitmap>()
                     previewStrokes.forEach { stroke ->

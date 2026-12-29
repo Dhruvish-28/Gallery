@@ -65,9 +65,7 @@ enum class FilterPreset(val label: String) {
 
 enum class BlurKind(val label: String) {
     GAUSSIAN("Soft"),
-    BOX("Box"),
     PIXELATE("Pixelate"),
-    MOTION("Motion"),
 }
 
 @Immutable
@@ -450,15 +448,6 @@ object EditorEngine {
                 if (pass2 !== out) pass2.recycle()
                 out
             }
-            BlurKind.BOX -> {
-                val factor = 3f + s * 20f
-                val sw = (w / factor).roundToInt().coerceAtLeast(2)
-                val sh = (h / factor).roundToInt().coerceAtLeast(2)
-                val small = Bitmap.createScaledBitmap(source, sw, sh, true)
-                val out = Bitmap.createScaledBitmap(small, w, h, true)
-                if (small !== out) small.recycle()
-                out
-            }
             BlurKind.PIXELATE -> {
                 val factor = 6f + s * 42f
                 val sw = (w / factor).roundToInt().coerceAtLeast(2)
@@ -468,18 +457,10 @@ object EditorEngine {
                 if (small !== out) small.recycle()
                 out
             }
-            BlurKind.MOTION -> {
-                val factor = 5f + s * 36f
-                val sw = (w / factor).roundToInt().coerceAtLeast(2)
-                val small = Bitmap.createScaledBitmap(source, sw, h, true)
-                val out = Bitmap.createScaledBitmap(small, w, h, true)
-                if (small !== out) small.recycle()
-                out
-            }
         }
     }
 
-    private fun decodeOrientedBitmap(context: Context, uri: Uri): Bitmap? {
+    fun decodeOrientedBitmap(context: Context, uri: Uri, maxEdgePx: Int = 4096): Bitmap? {
         var orientation = ExifInterface.ORIENTATION_NORMAL
         try {
             context.contentResolver.openInputStream(uri)?.use { s ->
@@ -501,7 +482,7 @@ object EditorEngine {
         }
 
         var sample = 1
-        while (max(bounds.outWidth, bounds.outHeight) / sample > 4096) {
+        while (max(bounds.outWidth, bounds.outHeight) / sample > maxEdgePx) {
             sample *= 2
         }
         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
