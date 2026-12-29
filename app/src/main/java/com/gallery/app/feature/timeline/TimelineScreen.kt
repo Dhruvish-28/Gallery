@@ -334,9 +334,10 @@ fun TimelineMediaSurface(
     val isCurrentlyScrolling = isScrollingState.value
 
     // Scroll-idle skeleton loading: while scrolling, show skeletons for uncached tiles;
-    // once the user pauses for ~550ms, load the visible section + 1 section above & below.
+    // once the user pauses for ~550ms after scrolling, load the visible section + 1 section above & below.
+    // Layout switches or non-scroll updates settle immediately with zero artificial delay.
     var settledEntryRange by remember { mutableStateOf<IntRange?>(null) }
-    var hasSettledOnce by remember { mutableStateOf(false) }
+    var wasScrolling by remember { mutableStateOf(false) }
     LaunchedEffect(
         isCurrentlyScrolling,
         uiState.entries,
@@ -347,12 +348,13 @@ fun TimelineMediaSurface(
             return@LaunchedEffect
         }
         if (isCurrentlyScrolling) {
+            wasScrolling = true
             return@LaunchedEffect
         }
-        if (hasSettledOnce) {
+        if (wasScrolling) {
             delay(550L)
+            wasScrolling = false
         }
-        hasSettledOnce = true
         val visibleRange = if (uiState.layoutMode == TimelineLayoutMode.GRID) {
             val info = gridState.layoutInfo.visibleItemsInfo
             if (info.isEmpty()) 0..uiState.entries.lastIndex.coerceAtMost(24)
@@ -606,6 +608,7 @@ fun TimelineMediaSurface(
                                 count = entry.header.itemCount,
                                 itemIds = entry.header.itemIds,
                                 selectedIds = uiState.selectedIds,
+                                showSelectAll = uiState.isSelectionMode,
                                 onToggleSelectGroup = { onToggleGroupSelection(entry.header.itemIds) },
                             )
                         }
@@ -670,6 +673,7 @@ fun TimelineMediaSurface(
                                 count = entry.header.itemCount,
                                 itemIds = entry.header.itemIds,
                                 selectedIds = uiState.selectedIds,
+                                showSelectAll = uiState.isSelectionMode,
                                 onToggleSelectGroup = { onToggleGroupSelection(entry.header.itemIds) },
                             )
                         }
@@ -788,6 +792,7 @@ private fun DateSectionHeader(
     count: Int,
     itemIds: List<Long> = emptyList(),
     selectedIds: Set<Long> = emptySet(),
+    showSelectAll: Boolean = false,
     onToggleSelectGroup: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -809,7 +814,7 @@ private fun DateSectionHeader(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (itemIds.isNotEmpty()) {
+        if (showSelectAll && itemIds.isNotEmpty()) {
             Spacer(modifier = Modifier.width(8.dp))
             Surface(
                 shape = CircleShape,
@@ -895,12 +900,11 @@ private fun MediaGridTile(
     val cornerDp = if (selected) 10.dp else 0.dp
 
     val cacheKey = remember(item.id, thumbnailPx) { "thumb_${item.id}_$thumbnailPx" }
-    val isMemoryCached = remember(cacheKey, allowLoad) {
+    val shouldRenderImage = allowLoad || remember(cacheKey) {
         SingletonImageLoader.get(context)
             .memoryCache
             ?.get(MemoryCache.Key(cacheKey)) != null
     }
-    val shouldRenderImage = allowLoad || isMemoryCached
 
     // During active fast fling, skip expensive MediaMetadataRetriever video frame extraction
     // for uncached videos so image decoder threads are NEVER starved (no blank photo tiles!).
@@ -915,7 +919,10 @@ private fun MediaGridTile(
             .crossfade(false)
             .memoryCacheKey(cacheKey)
         if (deferVideoDecode) {
-            if (!isMemoryCached) {
+            val isCached = SingletonImageLoader.get(context)
+                .memoryCache
+                ?.get(MemoryCache.Key(cacheKey)) != null
+            if (!isCached) {
                 builder.memoryCachePolicy(CachePolicy.READ_ONLY)
                     .diskCachePolicy(CachePolicy.DISABLED)
             }

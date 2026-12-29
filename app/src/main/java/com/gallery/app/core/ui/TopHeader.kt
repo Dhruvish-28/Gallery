@@ -100,6 +100,7 @@ fun TimelineTopHeader(
     val settings = LocalRustGlassSettings.current
     val glassSurface = RustGlassSurface.glass(if (isDark) 1f else 0f)
     var overflowMenuExpanded by remember { mutableStateOf(false) }
+    var sortSubmenuOpen by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -224,7 +225,10 @@ fun TimelineTopHeader(
                             )
                             DropdownMenu(
                                 expanded = overflowMenuExpanded,
-                                onDismissRequest = { overflowMenuExpanded = false },
+                                onDismissRequest = {
+                                    overflowMenuExpanded = false
+                                    sortSubmenuOpen = false
+                                },
                                 shape = squircle(22.dp),
                                 containerColor = if (isDark) Color(0xEC1E1E22) else Color(0xF0FFFFFF),
                             ) {
@@ -233,24 +237,13 @@ fun TimelineTopHeader(
                                         .width(210.dp)
                                         .padding(horizontal = 6.dp, vertical = 4.dp),
                                 ) {
-                                    if (showTimelineControls) {
+                                    if (showTimelineControls && sortSubmenuOpen) {
                                         RustMenuRow(
-                                            label = if (layoutMode == TimelineLayoutMode.GRID) {
-                                                "Mosaic layout"
-                                            } else {
-                                                "Grid layout"
-                                            },
-                                            trailingIcon = if (layoutMode == TimelineLayoutMode.GRID) {
-                                                GalleryIcons.MosaicLayout
-                                            } else {
-                                                GalleryIcons.GridLayout
-                                            },
+                                            label = "Back",
+                                            trailingIcon = GalleryIcons.ArrowBack,
                                             surface = glassSurface,
                                             accent = settings.accent,
-                                            onClick = {
-                                                overflowMenuExpanded = false
-                                                onToggleLayout()
-                                            },
+                                            onClick = { sortSubmenuOpen = false },
                                         )
                                         HorizontalDivider(
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -265,6 +258,7 @@ fun TimelineTopHeader(
                                                 accent = settings.accent,
                                                 onClick = {
                                                     onSelectSortField(field)
+                                                    sortSubmenuOpen = false
                                                     overflowMenuExpanded = false
                                                 },
                                             )
@@ -280,24 +274,49 @@ fun TimelineTopHeader(
                                             accent = settings.accent,
                                             onClick = {
                                                 onToggleSortDirection()
+                                                sortSubmenuOpen = false
                                                 overflowMenuExpanded = false
                                             },
                                         )
-                                        HorizontalDivider(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                            color = glassSurface.separatorColor,
+                                    } else {
+                                        if (showTimelineControls) {
+                                            RustMenuRow(
+                                                label = if (layoutMode == TimelineLayoutMode.GRID) {
+                                                    "Mosaic layout"
+                                                } else {
+                                                    "Grid layout"
+                                                },
+                                                trailingIcon = if (layoutMode == TimelineLayoutMode.GRID) {
+                                                    GalleryIcons.MosaicLayout
+                                                } else {
+                                                    GalleryIcons.GridLayout
+                                                },
+                                                surface = glassSurface,
+                                                accent = settings.accent,
+                                                onClick = {
+                                                    overflowMenuExpanded = false
+                                                    onToggleLayout()
+                                                },
+                                            )
+                                            RustMenuRow(
+                                                label = "Sort",
+                                                trailingIcon = GalleryIcons.Sort,
+                                                surface = glassSurface,
+                                                accent = settings.accent,
+                                                onClick = { sortSubmenuOpen = true },
+                                            )
+                                        }
+                                        RustMenuRow(
+                                            label = "Settings",
+                                            trailingIcon = GalleryIcons.Tune,
+                                            surface = glassSurface,
+                                            accent = settings.accent,
+                                            onClick = {
+                                                overflowMenuExpanded = false
+                                                if (onOpenSettings != null) onOpenSettings() else onCycleTheme()
+                                            },
                                         )
                                     }
-                                    RustMenuRow(
-                                        label = "Settings",
-                                        trailingIcon = GalleryIcons.Tune,
-                                        surface = glassSurface,
-                                        accent = settings.accent,
-                                        onClick = {
-                                            overflowMenuExpanded = false
-                                            if (onOpenSettings != null) onOpenSettings() else onCycleTheme()
-                                        },
-                                    )
                                 }
                             }
                         }

@@ -155,6 +155,10 @@ fun ViewerScreen(
     val latestSourceBoundsProvider by rememberUpdatedState(sourceBoundsProvider)
     val latestContainerSize by rememberUpdatedState(containerSize)
 
+    val activeSourceRect = remember(currentItem.id, containerSize) {
+        sourceBoundsProvider(currentItem.id)
+    }
+
     LaunchedEffect(currentIndex, currentItem.id) {
         currentZoom = 1f
         onActiveItemChanged(currentItem, currentIndex)
@@ -164,7 +168,11 @@ fun ViewerScreen(
         if (!reducedMotion) {
             transitionProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = GallerySprings.sharedBounds(),
+                animationSpec = androidx.compose.animation.core.spring(
+                    dampingRatio = 0.94f,
+                    stiffness = 680f,
+                    visibilityThreshold = 0.005f,
+                ),
             )
             openAnimationSettled = true
         }
@@ -183,11 +191,16 @@ fun ViewerScreen(
             if (reducedMotion) {
                 onDismissFinished()
             } else {
-                launch { dragOffsetX.animateTo(0f, GallerySprings.dismissSettle()) }
-                launch { dragOffsetY.animateTo(0f, GallerySprings.dismissSettle()) }
+                val closeSpec = androidx.compose.animation.core.spring<Float>(
+                    dampingRatio = 1f,
+                    stiffness = 850f,
+                    visibilityThreshold = 0.005f,
+                )
+                launch { dragOffsetX.animateTo(0f, closeSpec) }
+                launch { dragOffsetY.animateTo(0f, closeSpec) }
                 transitionProgress.animateTo(
                     targetValue = 0f,
-                    animationSpec = GallerySprings.dismissSettle(),
+                    animationSpec = closeSpec,
                 )
                 onDismissFinished()
             }
@@ -209,7 +222,7 @@ fun ViewerScreen(
 
     val chromeReady by remember {
         androidx.compose.runtime.derivedStateOf {
-            transitionProgress.value > 0.82f && (dragOffsetY.value / 520f) < 0.06f
+            openAnimationSettled && (dragOffsetY.value / 520f) < 0.06f
         }
     }
 
@@ -240,7 +253,6 @@ fun ViewerScreen(
                 .graphicsLayer {
                     val openFactor = transitionProgress.value.coerceIn(0f, 1f)
                     val dragFraction = (dragOffsetY.value / 520f).coerceIn(0f, 1f)
-                    val activeSourceRect = latestSourceBoundsProvider(latestCurrentItem.id)
                     val curSize = latestContainerSize
                     val screenW = curSize.width.toFloat().coerceAtLeast(1f)
                     val screenH = curSize.height.toFloat().coerceAtLeast(1f)
@@ -365,8 +377,8 @@ fun ViewerScreen(
         // Liquid-glass top chrome bar
         AnimatedVisibility(
             visible = chromeVisible && chromeReady && !isDismissing,
-            enter = fadeIn(GallerySprings.standard()) + slideInVertically(GallerySprings.standard()) { -it / 2 },
-            exit = fadeOut(GallerySprings.standard()) + slideOutVertically(GallerySprings.standard()) { -it / 2 },
+            enter = fadeIn(GallerySprings.standard()),
+            exit = fadeOut(GallerySprings.standard()),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
@@ -428,8 +440,8 @@ fun ViewerScreen(
         // Liquid-glass bottom floating action capsule
         AnimatedVisibility(
             visible = chromeVisible && chromeReady && !isDismissing,
-            enter = fadeIn(GallerySprings.standard()) + slideInVertically(GallerySprings.standard()) { it / 2 },
-            exit = fadeOut(GallerySprings.standard()) + slideOutVertically(GallerySprings.standard()) { it / 2 },
+            enter = fadeIn(GallerySprings.standard()),
+            exit = fadeOut(GallerySprings.standard()),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
