@@ -33,8 +33,9 @@ import com.gallery.app.core.designsystem.wallpaperTopColor
  * Reusable edge-to-edge progressive blur header strip for Timeline, Collections, and Studio.
  *
  * - Android 12+ (API 31+) with Reduce Transparency off: blurs only the header strip on the GPU
- *   by sampling the provided [contentLayer] with a RenderEffect blur and fading it seamlessly to
- *   zero opacity with `BlendMode.DstIn` (no visible line or edge, zero CPU bitmaps).
+ *   1:1 (avoiding extra scale blits that stall PowerVR GPUs) by sampling [contentLayer] with a
+ *   lightweight `12.dp` RenderEffect blur and fading seamlessly to zero opacity with `BlendMode.DstIn`.
+ *   Zero CPU bitmaps, zero visible edge.
  * - Android < 12 or when Reduce Transparency is on (or [blurEnabled] is false): renders only
  *   the soft gradient tint from the current wallpaper's top color (pure #000000 on OLED Black).
  */
@@ -44,7 +45,7 @@ fun ProgressiveHeaderBackdrop(
     contentLayer: GraphicsLayer?,
     modifier: Modifier = Modifier,
     blurEnabled: Boolean = true,
-    blurRadius: Dp = 20.dp,
+    blurRadius: Dp = 12.dp,
     tintAlphaMax: Float? = null,
 ) {
     val settings = LocalRustGlassSettings.current
@@ -58,8 +59,8 @@ fun ProgressiveHeaderBackdrop(
 
     val effectiveTopAlpha = tintAlphaMax ?: when {
         settings.reduceTransparency -> 0.98f
-        isDark -> 0.92f
-        else -> 0.94f
+        isDark -> 0.94f
+        else -> 0.96f
     }
 
     val blurPx = with(density) { blurRadius.toPx() }
@@ -77,21 +78,22 @@ fun ProgressiveHeaderBackdrop(
         Brush.verticalGradient(
             colorStops = arrayOf(
                 0.00f to Color.White,
-                0.48f to Color.White,
-                0.72f to Color.White.copy(alpha = 0.62f),
-                0.88f to Color.White.copy(alpha = 0.22f),
+                0.56f to Color.White,
+                0.76f to Color.White.copy(alpha = 0.60f),
+                0.91f to Color.White.copy(alpha = 0.20f),
                 1.00f to Color.Transparent,
             ),
         )
     }
 
-    // Soft tint fading from the current wallpaper's top color (pure #000000 on OLED Default)
+    // Stronger top tint spanning through the title & item count so white photos never reduce contrast
     val tintBrush = remember(topColor, effectiveTopAlpha) {
         Brush.verticalGradient(
             colorStops = arrayOf(
                 0.00f to topColor.copy(alpha = effectiveTopAlpha),
-                0.45f to topColor.copy(alpha = effectiveTopAlpha * 0.76f),
-                0.76f to topColor.copy(alpha = effectiveTopAlpha * 0.30f),
+                0.52f to topColor.copy(alpha = effectiveTopAlpha * 0.88f),
+                0.72f to topColor.copy(alpha = effectiveTopAlpha * 0.58f),
+                0.88f to topColor.copy(alpha = effectiveTopAlpha * 0.20f),
                 1.00f to Color.Transparent,
             ),
         )
@@ -104,7 +106,7 @@ fun ProgressiveHeaderBackdrop(
             .clipToBounds(),
     ) {
         if (useGpuBlur && blurEffect != null) {
-            // Layer 1: GPU-blurred clone of the content beneath, faded smoothly to zero at bottom
+            // Layer 1: 1:1 GPU-blurred clone of the top strip, faded smoothly to zero at bottom
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -123,14 +125,13 @@ fun ProgressiveHeaderBackdrop(
                             renderEffect = blurEffect
                         }
                         .drawWithContent {
-                            // Draw the GPU content layer at origin (clipped to header height only)
                             contentLayer?.let { drawLayer(it) }
                         },
                 )
             }
         }
 
-        // Layer 2: Soft wallpaper-top-color tint keeping status bar icons & title readable
+        // Layer 2: Soft wallpaper-top-color tint keeping status bar icons & header text readable
         Box(
             modifier = Modifier
                 .fillMaxSize()

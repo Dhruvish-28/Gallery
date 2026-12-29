@@ -644,7 +644,7 @@ private fun GalleryRoot(
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val headerContentHeight = statusBarHeight + 64.dp
     // Extend progressive blur + tint slightly past header so the fade hits 0% with zero visible edge
-    val progressiveBlurHeight = headerContentHeight + 28.dp
+    val progressiveBlurHeight = headerContentHeight + 36.dp
     val headerBlurLayer = rememberGraphicsLayer()
     val useGpuHeaderBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !glassSettings.reduceTransparency
 
