@@ -71,7 +71,7 @@ Configured in `app/build.gradle.kts`:
 
 ## CI/CD Workflow
 
-Pushes to `main` trigger [`.github/workflows/release.yml`](.github/workflows/release.yml), which:
+[`.github/workflows/release.yml`](.github/workflows/release.yml) runs **manually only** (`workflow_dispatch`, via GitHub → Actions → **Build and Publish Signed Release** → **Run workflow**). Pushes and PR merges into `main` do not automatically build or publish releases. When run manually, it:
 
 1. Decodes the signing keystore from `ANDROID_KEYSTORE_BASE64` and signing secrets.
 2. Sets `VERSION_CODE` (`github.run_number`), `VERSION_NAME` (`1.0.<run_number>`), and `UPDATE_REPO` (`github.repository`).
