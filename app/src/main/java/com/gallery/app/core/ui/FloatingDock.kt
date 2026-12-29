@@ -9,7 +9,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -42,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -377,9 +380,32 @@ fun FloatingDock(
                                         elevationOverride = 8.dp,
                                     )
                                 } else {
+                                    val lensRim = Brush.verticalGradient(
+                                        colorStops = if (isDark) {
+                                            arrayOf(
+                                                0.00f to Color.White.copy(alpha = 0.42f),
+                                                0.45f to Color.White.copy(alpha = 0.08f),
+                                                1.00f to Color.White.copy(alpha = 0.24f),
+                                            )
+                                        } else {
+                                            arrayOf(
+                                                0.00f to Color.White.copy(alpha = 0.90f),
+                                                0.45f to Color.Black.copy(alpha = 0.08f),
+                                                1.00f to Color.White.copy(alpha = 0.60f),
+                                            )
+                                        },
+                                    )
+                                    val lensSheen = Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.White.copy(alpha = if (isDark) 0.09f else 0.35f),
+                                            Color.Transparent,
+                                        ),
+                                    )
                                     Modifier
                                         .clip(CapsuleSquircle)
                                         .background(pillColor)
+                                        .background(lensSheen)
+                                        .border(BorderStroke(0.8.dp, lensRim), CapsuleSquircle)
                                 }
                             ),
                     )
