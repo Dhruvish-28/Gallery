@@ -189,6 +189,20 @@ class TimelineViewModel(
         }
     }
 
+    fun toggleGroupSelection(itemIds: List<Long>) {
+        if (itemIds.isEmpty()) return
+        _uiState.update { state ->
+            val updated = state.selectedIds.toMutableSet()
+            val allSelected = itemIds.all { it in updated }
+            if (allSelected) {
+                updated.removeAll(itemIds.toSet())
+            } else {
+                updated.addAll(itemIds)
+            }
+            state.copy(selectedIds = updated)
+        }
+    }
+
     fun clearSelection() {
         if (_uiState.value.selectedIds.isNotEmpty()) {
             _uiState.update { it.copy(selectedIds = emptySet()) }

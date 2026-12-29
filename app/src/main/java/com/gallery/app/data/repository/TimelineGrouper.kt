@@ -92,6 +92,7 @@ object TimelineGrouper {
                         pillLabel = pill,
                         dayEpoch = day.toEpochDay(),
                         itemCount = groupBuffer.size,
+                        itemIds = groupBuffer.map { it.second.id },
                     ),
                 ),
             )

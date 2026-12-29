@@ -105,6 +105,7 @@ data class DateGroupHeader(
     val pillLabel: String,
     val dayEpoch: Long,
     val itemCount: Int,
+    val itemIds: List<Long> = emptyList(),
 )
 
 @Immutable
