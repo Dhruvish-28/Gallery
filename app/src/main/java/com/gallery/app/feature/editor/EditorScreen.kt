@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -35,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -61,6 +63,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -78,6 +82,8 @@ import com.gallery.app.core.ui.RustGlassSegmented
 import com.gallery.app.core.ui.RustGlassSlider
 import com.gallery.app.domain.model.MediaItem
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private enum class EditorTab(val label: String, val icon: ImageVector) {
     CROP("Crop", GalleryIcons.Crop),
@@ -366,6 +372,38 @@ fun EditorScreen(
                         AdjustField.WARMTH -> state.warmth
                         AdjustField.VIGNETTE -> state.vignette
                     }
+                    val displayValue = (value * 100f).roundToInt()
+                    val formattedValue = if (displayValue > 0) "+$displayValue" else "$displayValue"
+                    val isModified = abs(value) > 0.005f
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${activeAdjust.label}: $formattedValue",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                        )
+                        TextButton(
+                            enabled = isModified,
+                            onClick = {
+                                val resetState = when (activeAdjust) {
+                                    AdjustField.BRIGHTNESS -> state.copy(brightness = 0f)
+                                    AdjustField.CONTRAST -> state.copy(contrast = 0f)
+                                    AdjustField.SATURATION -> state.copy(saturation = 0f)
+                                    AdjustField.WARMTH -> state.copy(warmth = 0f)
+                                    AdjustField.VIGNETTE -> state.copy(vignette = 0f)
+                                }
+                                pushEdit(resetState)
+                            },
+                        ) {
+                            Text(
+                                text = "Reset",
+                                color = if (isModified) GalleryPalette.DarkAccent else Color.White.copy(alpha = 0.35f),
+                            )
+                        }
+                    }
                     Slider(
                         value = value,
                         onValueChange = { v ->
@@ -390,10 +428,25 @@ fun EditorScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         AdjustField.entries.forEach { field ->
+                            val fieldVal = when (field) {
+                                AdjustField.BRIGHTNESS -> state.brightness
+                                AdjustField.CONTRAST -> state.contrast
+                                AdjustField.SATURATION -> state.saturation
+                                AdjustField.WARMTH -> state.warmth
+                                AdjustField.VIGNETTE -> state.vignette
+                            }
+                            val fieldInt = (fieldVal * 100f).roundToInt()
+                            val chipLabel = if (fieldInt == 0) {
+                                field.label
+                            } else if (fieldInt > 0) {
+                                "${field.label} +$fieldInt"
+                            } else {
+                                "${field.label} $fieldInt"
+                            }
                             FilterChip(
                                 selected = activeAdjust == field,
                                 onClick = { activeAdjust = field },
-                                label = { Text(field.label) },
+                                label = { Text(chipLabel) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = GalleryPalette.DarkAccent.copy(alpha = 0.28f),
                                     selectedLabelColor = GalleryPalette.DarkAccent,
@@ -404,6 +457,16 @@ fun EditorScreen(
                     }
                 }
                 EditorTab.FILTER -> {
+                    val filterThumbRequest = remember(item.id, item.contentUri) {
+                        ImageRequest.Builder(context)
+                            .data(item.contentUri)
+                            .size(CoilSize(160, 160))
+                            .precision(Precision.INEXACT)
+                            .allowHardware(true)
+                            .crossfade(false)
+                            .memoryCacheKey("editor_filter_thumb_${item.id}")
+                            .build()
+                    }
                     if (state.filter != FilterPreset.NONE) {
                         Slider(
                             value = state.filterIntensity,
@@ -419,19 +482,50 @@ fun EditorScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         FilterPreset.entries.forEach { preset ->
-                            FilterChip(
-                                selected = state.filter == preset,
-                                onClick = { pushEdit(state.copy(filter = preset)) },
-                                label = { Text(preset.label) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = GalleryPalette.DarkAccent.copy(alpha = 0.28f),
-                                    selectedLabelColor = GalleryPalette.DarkAccent,
-                                    labelColor = Color.White.copy(alpha = 0.85f),
-                                ),
-                            )
+                            val isSelected = state.filter == preset
+                            val presetMatrix = remember(preset) {
+                                ColorMatrix(
+                                    EditorEngine.buildColorMatrixValues(
+                                        EditState(filter = preset, filterIntensity = 1f),
+                                    ),
+                                )
+                            }
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .width(68.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { pushEdit(state.copy(filter = preset)) }
+                                    .padding(vertical = 2.dp),
+                            ) {
+                                AsyncImage(
+                                    model = filterThumbRequest,
+                                    contentDescription = preset.label,
+                                    contentScale = ContentScale.Crop,
+                                    colorFilter = ColorFilter.colorMatrix(presetMatrix),
+                                    modifier = Modifier
+                                        .size(62.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .border(
+                                            width = if (isSelected) 2.dp else 1.dp,
+                                            color = if (isSelected) GalleryPalette.DarkAccent else Color.White.copy(alpha = 0.2f),
+                                            shape = RoundedCornerShape(10.dp),
+                                        ),
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = preset.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    ),
+                                    color = if (isSelected) GalleryPalette.DarkAccent else Color.White.copy(alpha = 0.85f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }

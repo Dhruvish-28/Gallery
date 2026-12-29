@@ -99,7 +99,7 @@ fun TimelineTopHeader(
     val isDark = LocalIsDarkTheme.current
     val settings = LocalRustGlassSettings.current
     val glassSurface = RustGlassSurface.glass(if (isDark) 1f else 0f)
-    var sortMenuExpanded by remember { mutableStateOf(false) }
+    var overflowMenuExpanded by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -121,7 +121,7 @@ fun TimelineTopHeader(
             label = "top_header_mode",
         ) { inSelection ->
             if (inSelection) {
-                // Selection actions live in the floating bottom pill; header shows only "N selected".
+                // Selection mode: show "N selected" on the left and "Select all" pill on the top right (no 3-dots menu).
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -134,6 +134,48 @@ fun TimelineTopHeader(
                         color = LocalSurface.current.textColor,
                         modifier = Modifier.weight(1f),
                     )
+                    val selectAllGlow = rememberPressGlowState()
+                    val selectAllInteraction = remember { MutableInteractionSource() }
+                    val haptic = LocalHapticFeedback.current
+                    CompositionLocalProvider(LocalSurface provides glassSurface) {
+                        Row(
+                            modifier = Modifier
+                                .height(40.dp)
+                                .trackPressGlow(selectAllGlow)
+                                .rustGlass(
+                                    shape = CapsuleSquircle,
+                                    material = GlassMaterial.REGULAR,
+                                    isDark = isDark,
+                                    pressGlow = selectAllGlow,
+                                    elevationOverride = 8.dp,
+                                )
+                                .galleryScaleFeedback(interactionSource = selectAllInteraction, pressedScale = 1.04f)
+                                .clickable(
+                                    interactionSource = selectAllInteraction,
+                                    indication = null,
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSelectAll()
+                                    },
+                                )
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = GalleryIcons.SelectAll,
+                                contentDescription = "Select all",
+                                tint = glassSurface.textColor,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = "Select all",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = glassSurface.textColor,
+                            )
+                        }
+                    }
                 }
             } else {
                 Row(
@@ -157,10 +199,10 @@ fun TimelineTopHeader(
                         }
                     }
 
-                    // Grouped trailing items on one piece of `REGULAR` glass (`NAV_ITEM = 44dp`)
+                    // Single 3-dots overflow menu on `REGULAR` glass (`NAV_ITEM = 44dp`) to prevent misclicks
                     val groupGlow = rememberPressGlowState()
                     CompositionLocalProvider(LocalSurface provides glassSurface) {
-                        Row(
+                        Box(
                             modifier = Modifier
                                 .height(44.dp)
                                 .trackPressGlow(groupGlow)
@@ -172,81 +214,92 @@ fun TimelineTopHeader(
                                     elevationOverride = 8.dp,
                                 )
                                 .padding(horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            contentAlignment = Alignment.Center,
                         ) {
-                            if (showTimelineControls) {
-                                HeaderIconButton(
-                                    icon = if (layoutMode == TimelineLayoutMode.GRID) {
-                                        GalleryIcons.MosaicLayout
-                                    } else {
-                                        GalleryIcons.GridLayout
-                                    },
-                                    contentDescription = if (layoutMode == TimelineLayoutMode.GRID) {
-                                        "Switch to mosaic layout"
-                                    } else {
-                                        "Switch to grid layout"
-                                    },
-                                    tint = glassSurface.textColor,
-                                    onClick = onToggleLayout,
-                                )
-                                Box {
-                                    val isCustomSort = sortSpec.field != MediaSortField.DATE_TAKEN || sortSpec.direction != SortDirection.DESC
-                                    HeaderIconButton(
-                                        icon = GalleryIcons.Sort,
-                                        contentDescription = "Sort media",
-                                        tint = if (isCustomSort) settings.accent else glassSurface.textColor,
-                                        onClick = { sortMenuExpanded = true },
-                                    )
-                                    DropdownMenu(
-                                        expanded = sortMenuExpanded,
-                                        onDismissRequest = { sortMenuExpanded = false },
-                                        shape = squircle(22.dp),
-                                        containerColor = if (isDark) Color(0xEC1E1E22) else Color(0xF0FFFFFF),
-                                    ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .width(196.dp)
-                                                .padding(horizontal = 6.dp, vertical = 4.dp),
-                                        ) {
-                                            MediaSortField.entries.forEach { field ->
-                                                val active = sortSpec.field == field
-                                                RustMenuRow(
-                                                    label = field.label,
-                                                    checked = active,
-                                                    surface = glassSurface,
-                                                    accent = settings.accent,
-                                                    onClick = {
-                                                        onSelectSortField(field)
-                                                        sortMenuExpanded = false
-                                                    },
-                                                )
-                                            }
-                                            HorizontalDivider(
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                color = glassSurface.separatorColor,
-                                            )
+                            HeaderIconButton(
+                                icon = GalleryIcons.MoreVert,
+                                contentDescription = "More options",
+                                tint = glassSurface.textColor,
+                                onClick = { overflowMenuExpanded = true },
+                            )
+                            DropdownMenu(
+                                expanded = overflowMenuExpanded,
+                                onDismissRequest = { overflowMenuExpanded = false },
+                                shape = squircle(22.dp),
+                                containerColor = if (isDark) Color(0xEC1E1E22) else Color(0xF0FFFFFF),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .width(210.dp)
+                                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                                ) {
+                                    if (showTimelineControls) {
+                                        RustMenuRow(
+                                            label = if (layoutMode == TimelineLayoutMode.GRID) {
+                                                "Mosaic layout"
+                                            } else {
+                                                "Grid layout"
+                                            },
+                                            trailingIcon = if (layoutMode == TimelineLayoutMode.GRID) {
+                                                GalleryIcons.MosaicLayout
+                                            } else {
+                                                GalleryIcons.GridLayout
+                                            },
+                                            surface = glassSurface,
+                                            accent = settings.accent,
+                                            onClick = {
+                                                overflowMenuExpanded = false
+                                                onToggleLayout()
+                                            },
+                                        )
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            color = glassSurface.separatorColor,
+                                        )
+                                        MediaSortField.entries.forEach { field ->
+                                            val active = sortSpec.field == field
                                             RustMenuRow(
-                                                label = if (sortSpec.direction == SortDirection.DESC) "Descending" else "Ascending",
-                                                trailingIcon = if (sortSpec.direction == SortDirection.DESC) GalleryIcons.ArrowDown else GalleryIcons.ArrowUp,
+                                                label = field.label,
+                                                checked = active,
                                                 surface = glassSurface,
                                                 accent = settings.accent,
                                                 onClick = {
-                                                    onToggleSortDirection()
-                                                    sortMenuExpanded = false
+                                                    onSelectSortField(field)
+                                                    overflowMenuExpanded = false
                                                 },
                                             )
                                         }
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            color = glassSurface.separatorColor,
+                                        )
+                                        RustMenuRow(
+                                            label = if (sortSpec.direction == SortDirection.DESC) "Descending" else "Ascending",
+                                            trailingIcon = if (sortSpec.direction == SortDirection.DESC) GalleryIcons.ArrowDown else GalleryIcons.ArrowUp,
+                                            surface = glassSurface,
+                                            accent = settings.accent,
+                                            onClick = {
+                                                onToggleSortDirection()
+                                                overflowMenuExpanded = false
+                                            },
+                                        )
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            color = glassSurface.separatorColor,
+                                        )
                                     }
+                                    RustMenuRow(
+                                        label = "Settings",
+                                        trailingIcon = GalleryIcons.Tune,
+                                        surface = glassSurface,
+                                        accent = settings.accent,
+                                        onClick = {
+                                            overflowMenuExpanded = false
+                                            if (onOpenSettings != null) onOpenSettings() else onCycleTheme()
+                                        },
+                                    )
                                 }
                             }
-                            HeaderIconButton(
-                                icon = GalleryIcons.Tune,
-                                contentDescription = "Glass & appearance settings",
-                                tint = glassSurface.textColor,
-                                onClick = {
-                                    if (onOpenSettings != null) onOpenSettings() else onCycleTheme()
-                                },
-                            )
                         }
                     }
                 }

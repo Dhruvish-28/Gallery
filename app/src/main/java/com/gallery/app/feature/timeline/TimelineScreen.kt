@@ -131,6 +131,7 @@ fun TimelineScreen(
     onItemClick: (MediaItem, Int) -> Unit,
     onToggleSelection: (Long) -> Unit,
     onRangeSelection: (anchorIndex: Int, currentIndex: Int, baseSelection: Set<Long>, select: Boolean) -> Unit,
+    onToggleGroupSelection: (List<Long>) -> Unit = {},
     onTileCoordsUpdated: (mediaId: Long, coords: LayoutCoordinates) -> Unit = { _, _ -> },
     videoAutoplayEnabled: Boolean = true,
     gridState: LazyGridState = rememberLazyGridState(),
@@ -188,6 +189,7 @@ fun TimelineScreen(
                             onItemClick = onItemClick,
                             onToggleSelection = onToggleSelection,
                             onRangeSelection = onRangeSelection,
+                            onToggleGroupSelection = onToggleGroupSelection,
                             onTileCoordsUpdated = onTileCoordsUpdated,
                             videoAutoplayEnabled = videoAutoplayEnabled,
                             gridState = gridState,
@@ -209,6 +211,7 @@ fun TimelineMediaSurface(
     onItemClick: (MediaItem, Int) -> Unit,
     onToggleSelection: (Long) -> Unit,
     onRangeSelection: (anchorIndex: Int, currentIndex: Int, baseSelection: Set<Long>, select: Boolean) -> Unit,
+    onToggleGroupSelection: (List<Long>) -> Unit = {},
     onTileCoordsUpdated: (mediaId: Long, coords: LayoutCoordinates) -> Unit,
     videoAutoplayEnabled: Boolean,
     gridState: LazyGridState,
@@ -329,6 +332,39 @@ fun TimelineMediaSurface(
     }
 
     val isCurrentlyScrolling = isScrollingState.value
+
+    // Scroll-idle skeleton loading: while scrolling, show skeletons for uncached tiles;
+    // once the user pauses for ~550ms, load the visible section + 1 section above & below.
+    var settledEntryRange by remember { mutableStateOf<IntRange?>(null) }
+    var hasSettledOnce by remember { mutableStateOf(false) }
+    LaunchedEffect(
+        isCurrentlyScrolling,
+        uiState.entries,
+        uiState.layoutMode,
+    ) {
+        if (uiState.entries.isEmpty()) {
+            settledEntryRange = null
+            return@LaunchedEffect
+        }
+        if (isCurrentlyScrolling) {
+            return@LaunchedEffect
+        }
+        if (hasSettledOnce) {
+            delay(550L)
+        }
+        hasSettledOnce = true
+        val visibleRange = if (uiState.layoutMode == TimelineLayoutMode.GRID) {
+            val info = gridState.layoutInfo.visibleItemsInfo
+            if (info.isEmpty()) 0..uiState.entries.lastIndex.coerceAtMost(24)
+            else info.first().index..info.last().index
+        } else {
+            val info = listState.layoutInfo.visibleItemsInfo
+            if (info.isEmpty()) 0..uiState.entries.lastIndex.coerceAtMost(12)
+            else info.first().index..info.last().index
+        }
+        settledEntryRange = expandToAdjacentSections(uiState.entries, visibleRange)
+    }
+
     // Start at most 2 muted looping video previews only after scrolling stops
     LaunchedEffect(
         isCurrentlyScrolling,
@@ -547,38 +583,43 @@ fun TimelineMediaSurface(
                 modifier = contentModifier,
             ) {
                 items(
-                    items = uiState.entries,
-                    key = { it.stableKey },
-                    contentType = { entry ->
-                        when (entry) {
+                    count = uiState.entries.size,
+                    key = { index -> uiState.entries[index].stableKey },
+                    contentType = { index ->
+                        when (val entry = uiState.entries[index]) {
                             is TimelineEntry.Header -> "header"
                             is TimelineEntry.GridMedia -> if (entry.item.isVideo) "video" else "image"
                             is TimelineEntry.MosaicRow -> "mosaic"
                         }
                     },
-                    span = { entry ->
-                        when (entry) {
+                    span = { index ->
+                        when (uiState.entries[index]) {
                             is TimelineEntry.Header -> GridItemSpan(maxLineSpan)
                             else -> GridItemSpan(1)
                         }
                     },
-                ) { entry ->
-                    when (entry) {
+                ) { index ->
+                    when (val entry = uiState.entries[index]) {
                         is TimelineEntry.Header -> {
                             DateSectionHeader(
                                 label = entry.header.label,
                                 count = entry.header.itemCount,
+                                itemIds = entry.header.itemIds,
+                                selectedIds = uiState.selectedIds,
+                                onToggleSelectGroup = { onToggleGroupSelection(entry.header.itemIds) },
                             )
                         }
                         is TimelineEntry.GridMedia -> {
                             val selected = entry.item.id in uiState.selectedIds
                             val previewSlot = if (entry.item.isVideo) videoPreviewPool.activeSlots[entry.item.id] else null
+                            val allowLoad = !isCurrentlyScrolling && (settledEntryRange?.contains(index) == true)
                             MediaGridTile(
                                 item = entry.item,
                                 thumbnailPx = thumbnailPx,
                                 selected = selected,
                                 showCheckBadge = uiState.isSelectionMode,
                                 showDurationLabel = uiState.columnCount <= 4,
+                                allowLoad = allowLoad,
                                 deferVideoDecode = entry.item.isVideo && isCurrentlyScrolling,
                                 previewSlot = previewSlot,
                                 onCoordsChanged = { coords ->
@@ -612,25 +653,29 @@ fun TimelineMediaSurface(
                 modifier = contentModifier,
             ) {
                 items(
-                    items = uiState.entries,
-                    key = { it.stableKey },
-                    contentType = { entry ->
-                        when (entry) {
+                    count = uiState.entries.size,
+                    key = { index -> uiState.entries[index].stableKey },
+                    contentType = { index ->
+                        when (uiState.entries[index]) {
                             is TimelineEntry.Header -> "header"
                             is TimelineEntry.MosaicRow -> "mosaic_row"
                             is TimelineEntry.GridMedia -> "grid_media"
                         }
                     },
-                ) { entry ->
-                    when (entry) {
+                ) { index ->
+                    when (val entry = uiState.entries[index]) {
                         is TimelineEntry.Header -> {
                             DateSectionHeader(
                                 label = entry.header.label,
                                 count = entry.header.itemCount,
+                                itemIds = entry.header.itemIds,
+                                selectedIds = uiState.selectedIds,
+                                onToggleSelectGroup = { onToggleGroupSelection(entry.header.itemIds) },
                             )
                         }
                         is TimelineEntry.MosaicRow -> {
                             val rowHeight = baseMosaicRowHeightDp * entry.heightFactor
+                            val allowLoad = !isCurrentlyScrolling && (settledEntryRange?.contains(index) == true)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -646,6 +691,7 @@ fun TimelineMediaSurface(
                                         selected = selected,
                                         showCheckBadge = uiState.isSelectionMode,
                                         showDurationLabel = uiState.columnCount <= 4,
+                                        allowLoad = allowLoad,
                                         deferVideoDecode = tile.item.isVideo && isCurrentlyScrolling,
                                         previewSlot = previewSlot,
                                         onCoordsChanged = { coords ->
@@ -702,12 +748,50 @@ private fun findTileIndexAt(coordsMap: Map<Int, LayoutCoordinates>, point: Offse
     return null
 }
 
+private fun expandToAdjacentSections(
+    entries: List<TimelineEntry>,
+    visibleRange: IntRange,
+): IntRange {
+    if (entries.isEmpty()) return 0..0
+    val first = visibleRange.first.coerceIn(0, entries.lastIndex)
+    val last = visibleRange.last.coerceIn(first, entries.lastIndex)
+    val hasHeaders = entries.any { it is TimelineEntry.Header }
+    if (!hasHeaders) {
+        val span = (last - first + 1).coerceAtLeast(12)
+        return (first - span).coerceAtLeast(0)..(last + span).coerceAtMost(entries.lastIndex)
+    }
+    // Walk back to start of visible section, then 1 more header for 1 section above
+    var currentSectionStart = first
+    while (currentSectionStart > 0 && entries[currentSectionStart] !is TimelineEntry.Header) {
+        currentSectionStart--
+    }
+    var aboveSectionStart = (currentSectionStart - 1).coerceAtLeast(0)
+    while (aboveSectionStart > 0 && entries[aboveSectionStart] !is TimelineEntry.Header) {
+        aboveSectionStart--
+    }
+
+    // Walk forward past visible section, then 1 more section below
+    var nextSectionHeader = (last + 1).coerceAtMost(entries.lastIndex)
+    while (nextSectionHeader < entries.lastIndex && entries[nextSectionHeader] !is TimelineEntry.Header) {
+        nextSectionHeader++
+    }
+    var belowSectionEnd = (nextSectionHeader + 1).coerceAtMost(entries.lastIndex)
+    while (belowSectionEnd < entries.lastIndex && entries[belowSectionEnd + 1] !is TimelineEntry.Header) {
+        belowSectionEnd++
+    }
+    return aboveSectionStart..belowSectionEnd
+}
+
 @Composable
 private fun DateSectionHeader(
     label: String,
     count: Int,
+    itemIds: List<Long> = emptyList(),
+    selectedIds: Set<Long> = emptySet(),
+    onToggleSelectGroup: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val allSelected = itemIds.isNotEmpty() && itemIds.all { it in selectedIds }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -725,6 +809,35 @@ private fun DateSectionHeader(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        if (itemIds.isNotEmpty()) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+                shape = CircleShape,
+                color = if (allSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onToggleSelectGroup),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = if (allSelected) GalleryIcons.Check else GalleryIcons.SelectAll,
+                        contentDescription = if (allSelected) "Deselect section" else "Select all in section",
+                        tint = if (allSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = if (allSelected) "Selected" else "Select all",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (allSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
         Spacer(modifier = Modifier.width(8.dp))
         Surface(
             shape = CircleShape,
@@ -749,6 +862,7 @@ private fun MediaGridTile(
     selected: Boolean,
     showCheckBadge: Boolean,
     showDurationLabel: Boolean,
+    allowLoad: Boolean = true,
     deferVideoDecode: Boolean = false,
     previewSlot: VideoPreviewSlot? = null,
     onCoordsChanged: (LayoutCoordinates) -> Unit,
@@ -781,10 +895,18 @@ private fun MediaGridTile(
     val cornerDp = if (selected) 10.dp else 0.dp
 
     val cacheKey = remember(item.id, thumbnailPx) { "thumb_${item.id}_$thumbnailPx" }
+    val isMemoryCached = remember(cacheKey, allowLoad) {
+        SingletonImageLoader.get(context)
+            .memoryCache
+            ?.get(MemoryCache.Key(cacheKey)) != null
+    }
+    val shouldRenderImage = allowLoad || isMemoryCached
+
     // During active fast fling, skip expensive MediaMetadataRetriever video frame extraction
     // for uncached videos so image decoder threads are NEVER starved (no blank photo tiles!).
     // Cached video frames still render instantaneously via MemoryCache.
-    val imageRequest = remember(item.id, thumbnailPx, deferVideoDecode) {
+    val imageRequest = remember(item.id, thumbnailPx, deferVideoDecode, shouldRenderImage) {
+        if (!shouldRenderImage) return@remember null
         val builder = ImageRequest.Builder(context)
             .data(item.contentUri)
             .size(Size(thumbnailPx, thumbnailPx))
@@ -793,10 +915,7 @@ private fun MediaGridTile(
             .crossfade(false)
             .memoryCacheKey(cacheKey)
         if (deferVideoDecode) {
-            val isCached = SingletonImageLoader.get(context)
-                .memoryCache
-                ?.get(MemoryCache.Key(cacheKey)) != null
-            if (!isCached) {
+            if (!isMemoryCached) {
                 builder.memoryCachePolicy(CachePolicy.READ_ONLY)
                     .diskCachePolicy(CachePolicy.DISABLED)
             }
@@ -822,12 +941,21 @@ private fun MediaGridTile(
                 }
                 .clip(RoundedCornerShape(cornerDp)),
         ) {
-            AsyncImage(
-                model = imageRequest,
-                contentDescription = item.displayName,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            if (imageRequest != null) {
+                AsyncImage(
+                    model = imageRequest,
+                    contentDescription = item.displayName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                // Clean skeleton placeholder while scrolling
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                )
+            }
 
             // Keep Coil still frame underneath until ExoPlayer renders its first video frame
             if (previewSlot != null) {

@@ -663,6 +663,7 @@ private fun GalleryRoot(
                             },
                             onToggleSelection = timelineViewModel::toggleSelection,
                             onRangeSelection = timelineViewModel::setRangeSelection,
+                            onToggleGroupSelection = timelineViewModel::toggleGroupSelection,
                             onTileCoordsUpdated = { id, coords -> thumbnailCoords[id] = coords },
                             videoAutoplayEnabled = activeDestination == GalleryDestination.TIMELINE &&
                                 pagerState.settledPage == 0 &&
